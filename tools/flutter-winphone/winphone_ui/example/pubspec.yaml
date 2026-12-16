@@ -1,0 +1,22 @@
+name: winphone_ui_gallery
+description: A gallery of the winphone_ui widgets, for a desktop window or a Windows Phone.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  winphone_ui:
+    path: ../
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  assets:
+    - assets/panorama.jpg

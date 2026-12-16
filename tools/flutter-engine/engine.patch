@@ -1,0 +1,568 @@
+diff --git a/engine/src/build/config/BUILD.gn b/engine/src/build/config/BUILD.gn
+index 4e629655bf..8d7eaac58b 100644
+--- a/engine/src/build/config/BUILD.gn
++++ b/engine/src/build/config/BUILD.gn
+@@ -102,7 +102,25 @@ config("release") {
+ 
+ # This config defines the default libraries applied to all targets.
+ config("default_libs") {
+-  if (is_win) {
++  if (is_win && current_cpu == "arm") {
++    # Windows 10 Mobile apps load only API sets and a few DLLs; onecore.lib
++    # links Windows functions through API sets (docs/17 in the WPF repo).
++    libs = [
++      "onecore.lib",
++      "ntdll.lib",
++      "bcrypt.lib",
++      "crypt32.lib",
++      "iphlpapi.lib",
++      "Rpcrt4.lib",
++      "shlwapi.lib",
++      "ws2_32.lib",
++    ]
++    ldflags = [ "/APPCONTAINER" ]
++
++    # Abseil names kernel32.lib as a default library, and link.exe then takes
++    # some functions from it in place of onecore.lib's API sets.
++    ldflags += [ "/NODEFAULTLIB:kernel32.lib" ]
++  } else if (is_win) {
+     # TODO(brettw) this list of defaults should probably be smaller, and
+     # instead the targets that use the less common ones (e.g. wininet or
+     # winspool) should include those explicitly.
+diff --git a/engine/src/build/config/compiler/BUILD.gn b/engine/src/build/config/compiler/BUILD.gn
+index ad938db237..f39d080381 100644
+--- a/engine/src/build/config/compiler/BUILD.gn
++++ b/engine/src/build/config/compiler/BUILD.gn
+@@ -95,8 +95,13 @@ config("compiler") {
+     cflags += [
+       "/GS",  # Enable buffer security checking.
+       "/FS",  # Preserve previous PDB behavior.
+-      "/guard:cf",  # Enable control flow guard security checks.
+     ]
++
++    # The 32-bit ARM DLL is not marked CFG-aware, so there the checks protect
++    # nothing and only add a call before every indirect call.
++    if (current_cpu != "arm") {
++      cflags += [ "/guard:cf" ]  # Enable control flow guard security checks.
++    }
+   } else {
+     cflags_c += [ "-std=c11" ]
+ 
+@@ -286,6 +291,14 @@ config("compiler") {
+         cflags += [ "-m32" ]
+       } else if (current_cpu == "x64") {
+         cflags += [ "-m64" ]
++      } else if (current_cpu == "arm") {
++        cflags += [ "--target=thumbv7-windows" ]
++
++        # The UCRT headers refuse desktop builds for 32-bit ARM without this,
++        # and clang lacks the MSVC ARM intrinsics the STL calls.
++        defines += [ "_ARM_WINAPI_PARTITION_DESKTOP_SDK_AVAILABLE=1" ]
++        cflags += [ "/FI" + rebase_path("//build/config/win/arm_msvc_intrinsics.h",
++                                        root_build_dir) ]
+       } else if (current_cpu == "arm64") {
+         cflags += [ "--target=arm64-windows" ]
+       } else {
+@@ -602,9 +615,12 @@ config("runtime_library") {
+   lib_dirs = []
+   libs = []
+ 
+-  # Static CRT.
++  # Static CRT, except on 32-bit ARM: Windows 10 Mobile apps cannot load the
++  # static CRT's kernel32.dll imports, so ARM uses the app CRT DLLs.
+   if (is_win) {
+-    if (is_debug) {
++    if (current_cpu == "arm") {
++      cflags += [ "/MD" ]
++    } else if (is_debug) {
+       cflags += [ "/MTd" ]
+     } else {
+       cflags += [ "/MT" ]
+diff --git a/engine/src/build/config/win/BUILD.gn b/engine/src/build/config/win/BUILD.gn
+index 5e1ad7a162..e7bba89287 100644
+--- a/engine/src/build/config/win/BUILD.gn
++++ b/engine/src/build/config/win/BUILD.gn
+@@ -14,7 +14,6 @@ config("sdk") {
+     "_WINDOWS",
+     "CERT_CHAIN_PARA_HAS_EXTRA_FIELDS",
+     "NTDDI_VERSION=0x0A000006",  # NTDDI_WIN10_RS5
+-    "PSAPI_VERSION=1",
+     "WIN32",
+     "_SECURE_ATL",
+ 
+@@ -22,6 +21,14 @@ config("sdk") {
+     "_USING_V110_SDK71_",
+   ]
+ 
++  # Windows 10 Mobile apps cannot load psapi.dll. Version 2 calls the K32 names
++  # that onecore.lib links through API sets.
++  if (current_cpu == "arm") {
++    defines += [ "PSAPI_VERSION=2" ]
++  } else {
++    defines += [ "PSAPI_VERSION=1" ]
++  }
++
+   if (target_os == "winuwp") {
+     defines += [ "WINUWP" ]
+   }
+@@ -58,6 +65,8 @@ config("sdk_link") {
+     if (!is_asan) {
+       ldflags += [ "/largeaddressaware" ]
+     }
++  } else if (current_cpu == "arm") {
++    ldflags = [ "/MACHINE:ARM" ]
+   } else if (current_cpu == "arm64") {
+     ldflags = [ "/MACHINE:ARM64" ]
+     lib_dirs = [
+@@ -100,13 +109,16 @@ config("common_linker_setup") {
+     ldflags += [ "/DYNAMICBASE" ]
+   }
+ 
+-  # Delay loaded DLLs.
+-  ldflags += [
+-    "/DELAYLOAD:dbghelp.dll",
+-    "/DELAYLOAD:dwmapi.dll",
+-    "/DELAYLOAD:shell32.dll",
+-    "/DELAYLOAD:uxtheme.dll",
+-  ]
++  # Delay loaded DLLs. Windows 10 Mobile apps (32-bit ARM) cannot load these
++  # DLLs at all.
++  if (current_cpu != "arm") {
++    ldflags += [
++      "/DELAYLOAD:dbghelp.dll",
++      "/DELAYLOAD:dwmapi.dll",
++      "/DELAYLOAD:shell32.dll",
++      "/DELAYLOAD:uxtheme.dll",
++    ]
++  }
+ }
+ 
+ # Subsystem --------------------------------------------------------------------
+diff --git a/engine/src/build/config/win/arm_msvc_intrinsics.h b/engine/src/build/config/win/arm_msvc_intrinsics.h
+new file mode 100644
+index 0000000000..f0c4b66d96
+--- /dev/null
++++ b/engine/src/build/config/win/arm_msvc_intrinsics.h
+@@ -0,0 +1,19 @@
++// MSVC ARM intrinsics that the VS 2022 STL calls on 32-bit ARM. Clang provides them for AArch64
++// only, so 32-bit ARM Windows builds force-include this header. The assembler gets the same
++// flags, so the header is empty for assembly files.
++#pragma once
++
++#if defined(__clang__) && defined(_M_ARM) && !defined(__ASSEMBLER__)
++static __inline unsigned int _CountLeadingZeros(unsigned long value) {
++  return value ? (unsigned int)__builtin_clzl(value) : 32u;
++}
++static __inline unsigned int _CountLeadingZeros64(unsigned __int64 value) {
++  return value ? (unsigned int)__builtin_clzll(value) : 64u;
++}
++static __inline unsigned int _CountOneBits(unsigned long value) {
++  return (unsigned int)__builtin_popcountl(value);
++}
++static __inline unsigned int _CountOneBits64(unsigned __int64 value) {
++  return (unsigned int)__builtin_popcountll(value);
++}
++#endif
+diff --git a/engine/src/build/toolchain/win/BUILD.gn b/engine/src/build/toolchain/win/BUILD.gn
+index 45a98b1ecd..e3941e294a 100644
+--- a/engine/src/build/toolchain/win/BUILD.gn
++++ b/engine/src/build/toolchain/win/BUILD.gn
+@@ -161,6 +161,11 @@ template("msvc_toolchain") {
+       if (toolchain_args.current_cpu == "x64") {
+         ml = "ml64.exe"
+         x64 = "-D_ML64_X64"
++      } else if (toolchain_args.current_cpu == "arm") {
++        is_msvc_assembler = false
++        prefix = rebase_path("$clang_base_path/bin", root_build_dir)
++        ml = "${compiler_prefix}${prefix}/clang-cl.exe --target=thumbv7-windows"
++        x64 = ""
+       } else if (toolchain_args.current_cpu == "arm64") {
+         is_msvc_assembler = false
+         prefix = rebase_path("$clang_base_path/bin", root_build_dir)
+@@ -278,6 +283,8 @@ template("win_toolchains") {
+     win_toolchain_data = win_toolchain_data_x86
+   } else if (toolchain_arch == "x64") {
+     win_toolchain_data = win_toolchain_data_x64
++  } else if (toolchain_arch == "arm") {
++    win_toolchain_data = win_toolchain_data_arm
+   } else if (toolchain_arch == "arm64") {
+     win_toolchain_data = win_toolchain_data_arm64
+   } else {
+@@ -312,7 +319,11 @@ if (target_cpu == "x64") {
+ }
+ 
+ if (target_cpu == "arm") {
+-  # When the target cpu is "arm", we use the 32-bit intel toolchain "x86".
++  # 32-bit ARM is Windows 10 Mobile. The host tools, gen_snapshot among them,
++  # are 32-bit x86 so that they match the target's word size.
++  win_toolchains("arm") {
++    toolchain_arch = "arm"
++  }
+   win_toolchains("x86") {
+     toolchain_arch = "x86"
+   }
+diff --git a/engine/src/build/toolchain/win/setup_toolchain.py b/engine/src/build/toolchain/win/setup_toolchain.py
+index 521c24398e..0dbf8934dd 100644
+--- a/engine/src/build/toolchain/win/setup_toolchain.py
++++ b/engine/src/build/toolchain/win/setup_toolchain.py
+@@ -22,7 +22,7 @@ sys.path.append(os.path.join(os.path.dirname(__file__), os.pardir, os.pardir))
+ import gn_helpers
+ 
+ SCRIPT_DIR = os.path.dirname(__file__)
+-SDK_VERSION = '10.0.22621.0'
++SDK_VERSION = '10.0.26100.0'
+ 
+ 
+ def _ExtractImportantEnvironment(output_of_set):
+@@ -187,6 +187,11 @@ def _LoadToolchainEnv(cpu, toolchain_root, sdk_dir, target_store):
+     # packaged toolchain in build/vs_toolchain.py.
+     args.append(SDK_VERSION)
+     variables = _LoadEnvFromBat(args)
++    if cpu == 'arm':
++      # SDK 10.0.26100 has no 32-bit ARM libraries. Link against 10.0.10586,
++      # the SDK of Windows 10 Mobile on the Lumia 920.
++      variables = re.sub(r'(?i)(\\lib\\+)' + re.escape(SDK_VERSION) + r'(\\)',
++                         r'\g<1>10.0.10586.0\g<2>', variables)
+   return _ExtractImportantEnvironment(variables)
+ 
+ 
+@@ -245,7 +250,9 @@ def main():
+   if (environment_block_name == 'none'):
+     environment_block_name = ''
+ 
+-  if (target_os == 'winuwp'):
++  # Windows 10 Mobile apps load only the app CRT (VCRUNTIME140_APP), so 32-bit
++  # ARM links the store libraries.
++  if (target_os == 'winuwp' or target_cpu == 'arm'):
+     target_store = True
+   else:
+     target_store = False
+diff --git a/engine/src/build/toolchain/win/win_toolchain_data.gni b/engine/src/build/toolchain/win/win_toolchain_data.gni
+index a6e8328b23..d098153b46 100644
+--- a/engine/src/build/toolchain/win/win_toolchain_data.gni
++++ b/engine/src/build/toolchain/win/win_toolchain_data.gni
+@@ -28,6 +28,19 @@ declare_args() {
+                     "environment.x64",
+                   ],
+                   "scope")
++  if (target_cpu == "arm") {
++    win_toolchain_data_arm =
++        exec_script("//build/toolchain/win/setup_toolchain.py",
++                    [
++                      visual_studio_path,
++                      windows_sdk_path,
++                      visual_studio_runtime_dirs,
++                      "win",
++                      "arm",
++                      "environment.arm",
++                    ],
++                    "scope")
++  }
+   if (target_cpu == "arm64" || host_cpu == "arm64") {
+     win_toolchain_data_arm64 =
+         exec_script("//build/toolchain/win/setup_toolchain.py",
+diff --git a/engine/src/build/vs_toolchain.py b/engine/src/build/vs_toolchain.py
+index c0e8fb646d..a8b1a151ea 100644
+--- a/engine/src/build/vs_toolchain.py
++++ b/engine/src/build/vs_toolchain.py
+@@ -374,6 +374,10 @@ def CopyDlls(target_dir, configuration, target_cpu):
+   The debug configuration gets both the debug and release DLLs; the
+   release config only the latter.
+   """
++  if target_cpu == 'arm':
++    # 32-bit ARM builds run on Windows 10 Mobile, where the app package brings
++    # the C runtime.
++    return
+   vs_runtime_dll_dirs = SetEnvironmentAndGetRuntimeDllDirs()
+   if not vs_runtime_dll_dirs:
+     return
+@@ -412,7 +416,7 @@ def _CopyDebugger(target_dir, target_cpu):
+ 
+   # List of debug files that should be copied, the first element of the tuple is
+   # the name of the file and the second indicates if it's optional.
+-  debug_files = [('dbghelp.dll', False), ('dbgcore.dll', True)]
++  debug_files = [('dbghelp.dll', True), ('dbgcore.dll', True)]
+   for debug_file, is_optional in debug_files:
+     full_path = os.path.join(win_sdk_dir, 'Debuggers', target_cpu, debug_file)
+     if not os.path.exists(full_path):
+diff --git a/engine/src/flutter/build/secondary/flutter/third_party/libwebp/BUILD.gn b/engine/src/flutter/build/secondary/flutter/third_party/libwebp/BUILD.gn
+index 0ef2e8260a..78a9d49b31 100644
+--- a/engine/src/flutter/build/secondary/flutter/third_party/libwebp/BUILD.gn
++++ b/engine/src/flutter/build/secondary/flutter/third_party/libwebp/BUILD.gn
+@@ -58,6 +58,16 @@ source_set("libwebp") {
+ 
+   configs += [ ":libwebp_defines" ]
+ 
++  # clang cannot describe 32-bit ARM NEON register pairs in CodeView debug info
++  # ("unknown codeview register D7_D8"), so build libwebp without it there.
++  if (is_win && current_cpu == "arm" && symbol_level == 2) {
++    configs -= [ "//build/config/compiler:symbols" ]
++    configs += [ "//build/config/compiler:no_symbols" ]
++  } else if (is_win && current_cpu == "arm" && symbol_level == 1) {
++    configs -= [ "//build/config/compiler:minimal_symbols" ]
++    configs += [ "//build/config/compiler:no_symbols" ]
++  }
++
+   sources = [
+     "//flutter/third_party/libwebp/sharpyuv/sharpyuv.c",
+     "//flutter/third_party/libwebp/sharpyuv/sharpyuv_cpu.c",
+diff --git a/engine/src/flutter/fml/platform/win/command_line_win.cc b/engine/src/flutter/fml/platform/win/command_line_win.cc
+index 67fa4e8886..fca878b20a 100644
+--- a/engine/src/flutter/fml/platform/win/command_line_win.cc
++++ b/engine/src/flutter/fml/platform/win/command_line_win.cc
+@@ -26,6 +26,11 @@ CommandLine CommandLineFromWideArgv(int argc, const wchar_t* const* argv) {
+ }
+ 
+ std::optional<CommandLine> CommandLineFromPlatform() {
++#if defined(_M_ARM)
++  // 32-bit ARM is Windows 10 Mobile: apps have no command line, and they
++  // cannot load shell32.dll, where CommandLineToArgvW lives.
++  return std::nullopt;
++#else
+   wchar_t* command_line = GetCommandLineW();
+   int unicode_argc;
+   std::unique_ptr<wchar_t*[], decltype(::LocalFree)*> unicode_argv(
+@@ -34,6 +39,7 @@ std::optional<CommandLine> CommandLineFromPlatform() {
+     return std::nullopt;
+   }
+   return CommandLineFromWideArgv(unicode_argc, unicode_argv.get());
++#endif
+ }
+ 
+ }  // namespace fml
+diff --git a/engine/src/flutter/fml/platform/win/file_win.cc b/engine/src/flutter/fml/platform/win/file_win.cc
+index 674a343c8f..5ef99175d5 100644
+--- a/engine/src/flutter/fml/platform/win/file_win.cc
++++ b/engine/src/flutter/fml/platform/win/file_win.cc
+@@ -14,8 +14,10 @@
+ #include <algorithm>
+ #include <climits>
+ #include <cstring>
++#include <mutex>
+ #include <optional>
+ #include <sstream>
++#include <vector>
+ 
+ #include "flutter/fml/build_config.h"
+ #include "flutter/fml/mapping.h"
+@@ -24,12 +26,75 @@
+ 
+ namespace fml {
+ 
++namespace {
++
++// An app container on Windows 10 Mobile gets ERROR_ACCESS_DENIED from
++// GetFinalPathNameByHandle, so OpenDirectory records each directory's path
++// under its file ID for GetFullHandlePath to fall back on.
++struct KnownDirectory {
++  DWORD volume;
++  DWORD index_high;
++  DWORD index_low;
++  std::string path;
++};
++
++std::mutex& KnownDirectoriesMutex() {
++  static std::mutex mutex;
++  return mutex;
++}
++
++std::vector<KnownDirectory>& KnownDirectories() {
++  static std::vector<KnownDirectory> directories;
++  return directories;
++}
++
++void RememberDirectoryPath(HANDLE handle, const char* path) {
++  BY_HANDLE_FILE_INFORMATION info;
++  if (!::GetFileInformationByHandle(handle, &info)) {
++    return;
++  }
++  std::string trimmed(path);
++  while (trimmed.size() > 3 &&
++         (trimmed.back() == '\\' || trimmed.back() == '/')) {
++    trimmed.pop_back();
++  }
++  std::lock_guard<std::mutex> lock(KnownDirectoriesMutex());
++  for (auto& known : KnownDirectories()) {
++    if (known.volume == info.dwVolumeSerialNumber &&
++        known.index_high == info.nFileIndexHigh &&
++        known.index_low == info.nFileIndexLow) {
++      known.path = trimmed;
++      return;
++    }
++  }
++  KnownDirectories().push_back({info.dwVolumeSerialNumber, info.nFileIndexHigh,
++                                info.nFileIndexLow, trimmed});
++}
++
++std::string KnownDirectoryPath(HANDLE handle) {
++  BY_HANDLE_FILE_INFORMATION info;
++  if (!::GetFileInformationByHandle(handle, &info)) {
++    return {};
++  }
++  std::lock_guard<std::mutex> lock(KnownDirectoriesMutex());
++  for (const auto& known : KnownDirectories()) {
++    if (known.volume == info.dwVolumeSerialNumber &&
++        known.index_high == info.nFileIndexHigh &&
++        known.index_low == info.nFileIndexLow) {
++      return known.path;
++    }
++  }
++  return {};
++}
++
++}  // namespace
++
+ static std::string GetFullHandlePath(const fml::UniqueFD& handle) {
+   wchar_t buffer[MAX_PATH] = {0};
+   const DWORD buffer_size = ::GetFinalPathNameByHandle(
+       handle.get(), buffer, MAX_PATH, FILE_NAME_NORMALIZED);
+   if (buffer_size == 0) {
+-    return {};
++    return KnownDirectoryPath(handle.get());
+   }
+   return WideStringToUtf8({buffer, buffer_size});
+ }
+@@ -239,6 +304,7 @@ fml::UniqueFD OpenDirectory(const char* path,
+     return {};
+   }
+ 
++  RememberDirectoryPath(handle, path);
+   return fml::UniqueFD{handle};
+ }
+ 
+diff --git a/engine/src/flutter/fml/platform/win/message_loop_win.cc b/engine/src/flutter/fml/platform/win/message_loop_win.cc
+index 5ca236a183..a4afc69dac 100644
+--- a/engine/src/flutter/fml/platform/win/message_loop_win.cc
++++ b/engine/src/flutter/fml/platform/win/message_loop_win.cc
+@@ -23,11 +23,17 @@ MessageLoopWin::MessageLoopWin()
+   // 10, this would globally increase timer precision leading to increased
+   // resource usage. This would be particularly problematic on a laptop or
+   // mobile device.
++  // 32-bit ARM is Windows 10 Mobile, where apps cannot import
++  // VerifyVersionInfoW from kernel32.dll.
++#if defined(_M_ARM)
++  timer_resolution_ = kHighResolutionTimer;
++#else
+   if (IsWindows10OrGreater()) {
+     timer_resolution_ = kHighResolutionTimer;
+   } else {
+     timer_resolution_ = kLowResolutionTimer;
+   }
++#endif
+   timeBeginPeriod(timer_resolution_);
+ }
+ 
+diff --git a/engine/src/flutter/fml/string_conversion.cc b/engine/src/flutter/fml/string_conversion.cc
+index e2f62c0fb1..69ebe8d66b 100644
+--- a/engine/src/flutter/fml/string_conversion.cc
++++ b/engine/src/flutter/fml/string_conversion.cc
+@@ -11,7 +11,8 @@
+ 
+ #include "flutter/fml/build_config.h"
+ 
+-#if defined(FML_OS_WIN)
++// With the DLL C runtime (/MD, the 32-bit ARM build) msvcp140 exports this id.
++#if defined(FML_OS_WIN) && !defined(_DLL)
+ // TODO(naifu): https://github.com/flutter/flutter/issues/98074
+ // Eliminate this workaround for a link error on Windows when the underlying
+ // bug is fixed.
+diff --git a/engine/src/flutter/lib/ui/dart_ui.cc b/engine/src/flutter/lib/ui/dart_ui.cc
+index 73eb4917d5..13ba18fdcd 100644
+--- a/engine/src/flutter/lib/ui/dart_ui.cc
++++ b/engine/src/flutter/lib/ui/dart_ui.cc
+@@ -342,9 +342,35 @@ void* ResolveFfiNativeFunction(const char* name, uintptr_t args) {
+   return (it != g_function_dispatchers.end()) ? it->second : nullptr;
+ }
+ 
++#if defined(_M_ARM)
++// Codec's natives are virtual methods, and a pointer to a virtual method is a
++// vcall thunk. clang's 32-bit ARM thunks load the target through r1, so the
++// method loses its first argument. These functions make the virtual call.
++Dart_Handle CodecGetNextFrame(tonic::DartWrappable* codec,
++                              Dart_Handle callback) {
++  return static_cast<Codec*>(codec)->getNextFrame(callback);
++}
++
++int CodecFrameCount(tonic::DartWrappable* codec) {
++  return static_cast<Codec*>(codec)->frameCount();
++}
++
++int CodecRepetitionCount(tonic::DartWrappable* codec) {
++  return static_cast<Codec*>(codec)->repetitionCount();
++}
++#endif  // defined(_M_ARM)
++
+ void InitDispatcherMap() {
+   FFI_FUNCTION_LIST(FFI_FUNCTION_INSERT)
+   FFI_METHOD_LIST(FFI_METHOD_INSERT)
++#if defined(_M_ARM)
++  g_function_dispatchers["Codec::getNextFrame"] =
++      reinterpret_cast<void*>(&CodecGetNextFrame);
++  g_function_dispatchers["Codec::frameCount"] =
++      reinterpret_cast<void*>(&CodecFrameCount);
++  g_function_dispatchers["Codec::repetitionCount"] =
++      reinterpret_cast<void*>(&CodecRepetitionCount);
++#endif  // defined(_M_ARM)
+ }
+ 
+ }  // anonymous namespace
+diff --git a/engine/src/flutter/runtime/dart_vm.cc b/engine/src/flutter/runtime/dart_vm.cc
+index c283dc2343..bc3a2bdd07 100644
+--- a/engine/src/flutter/runtime/dart_vm.cc
++++ b/engine/src/flutter/runtime/dart_vm.cc
+@@ -333,8 +333,12 @@ DartVM::DartVM(const std::shared_ptr<const DartVMData>& vm_data,
+ #if !FML_OS_IOS && !FML_OS_MACOSX
+   // Debug mode uses the JIT, disable code page write protection to avoid
+   // memory page protection changes before and after every compilation.
++  // A Windows 10 Mobile app cannot have pages writable and executable at once,
++  // so ARM Windows keeps the protection.
++#if !defined(_M_ARM)
+   PushBackAll(&args, kDartWriteProtectCodeArgs,
+               std::size(kDartWriteProtectCodeArgs));
++#endif
+ #else
+   const bool tracing_result = EnableTracingIfNecessary(settings_);
+   // This check should only trip if the embedding made no attempts to enable
+diff --git a/engine/src/flutter/skia/BUILD.gn b/engine/src/flutter/skia/BUILD.gn
+index b20346b3f7..35e5e42637 100644
+--- a/engine/src/flutter/skia/BUILD.gn
++++ b/engine/src/flutter/skia/BUILD.gn
+@@ -63,6 +63,11 @@ config("skia_public") {
+   if (skia_enable_ganesh) {
+     defines += [ "SK_GANESH" ]
+   }
++  if (skia_enable_winuwp) {
++    # Leaves out Win32 calls a UWP app cannot make, such as
++    # SystemParametersInfoW in the DirectWrite font manager.
++    defines += [ "SK_WINUWP" ]
++  }
+ 
+   # TODO(zra): Try turning this off.
+   if (skia_use_perfetto) {
+diff --git a/engine/src/flutter/skia/flutter_defines.gni b/engine/src/flutter/skia/flutter_defines.gni
+index ceb8078cd3..46d948fed9 100644
+--- a/engine/src/flutter/skia/flutter_defines.gni
++++ b/engine/src/flutter/skia/flutter_defines.gni
+@@ -12,8 +12,6 @@ flutter_defines = [
+ 
+   # Fast low-precision software rendering isn't a priority for Flutter.
+   "SK_DISABLE_LEGACY_SHADERCONTEXT",
+-  "SK_DISABLE_LOWP_RASTER_PIPELINE",
+-  "SK_FORCE_RASTER_PIPELINE_BLITTER",
+ 
+   # When running Metal, ensure that command buffers are scheduled before
+   # returning from submit.
+@@ -23,3 +21,13 @@ flutter_defines = [
+ if (!is_fuchsia) {
+   flutter_defines += [ "SK_DISABLE_EFFECT_DESERIALIZATION" ]
+ }
++
++# Windows Phone (32-bit ARM Windows) has only the software renderer, so it keeps Skia's
++# 8-bit raster pipeline and legacy blitters: on a Lumia 920 they halved the time to draw a
++# frame under a full-screen translucent layer.
++if (!(is_win && current_cpu == "arm")) {
++  flutter_defines += [
++    "SK_DISABLE_LOWP_RASTER_PIPELINE",
++    "SK_FORCE_RASTER_PIPELINE_BLITTER",
++  ]
++}

@@ -1,0 +1,14 @@
+# Build output and files the tools write into projects and the runner.
+build/
+.dart_tool/
+pubspec_overrides.yaml
+apps/FlutterRunnerUwp/ARM/
+apps/FlutterRunnerUwp/AppPackages/
+apps/FlutterRunnerUwp/Generated Files/
+apps/FlutterRunnerUwp/flutter_assets/
+apps/FlutterRunnerUwp/flutter_engine.dll
+apps/FlutterRunnerUwp/icudtl.dat
+apps/FlutterRunnerUwp/Package.appxmanifest
+apps/DartEngineUwp/
+*.appx
+*.pfx

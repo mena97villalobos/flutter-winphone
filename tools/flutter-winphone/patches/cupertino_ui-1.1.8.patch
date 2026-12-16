@@ -1,0 +1,180 @@
+diff --git a/lib/src/adaptive_text_selection_toolbar.dart b/lib/src/adaptive_text_selection_toolbar.dart
+index 4e28cce..bead95a 100644
+--- a/lib/src/adaptive_text_selection_toolbar.dart
++++ b/lib/src/adaptive_text_selection_toolbar.dart
+@@ -195,6 +195,7 @@ class CupertinoAdaptiveTextSelectionToolbar extends StatelessWidget {
+     List<ContextMenuButtonItem> buttonItems,
+   ) {
+     switch (defaultTargetPlatform) {
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.iOS:
+@@ -221,6 +222,7 @@ class CupertinoAdaptiveTextSelectionToolbar extends StatelessWidget {
+         children ?? getAdaptiveButtons(context, buttonItems!).toList();
+ 
+     switch (defaultTargetPlatform) {
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.iOS:
+       case TargetPlatform.fuchsia:
+diff --git a/lib/src/app.dart b/lib/src/app.dart
+index 231f8c2..1740f3c 100644
+--- a/lib/src/app.dart
++++ b/lib/src/app.dart
+@@ -508,6 +508,7 @@ class CupertinoScrollBehavior extends ScrollBehavior {
+       case TargetPlatform.windows:
+         assert(details.controller != null);
+         return CupertinoScrollbar(controller: details.controller, child: child);
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.iOS:
+diff --git a/lib/src/button.dart b/lib/src/button.dart
+index 62571ad..5c50e7a 100644
+--- a/lib/src/button.dart
++++ b/lib/src/button.dart
+@@ -314,6 +314,7 @@ class CupertinoButton extends StatefulWidget {
+     return switch (defaultTargetPlatform) {
+       TargetPlatform.iOS ||
+       TargetPlatform.android ||
++      TargetPlatform.windowsPhone ||
+       TargetPlatform.fuchsia => kCupertinoButtonTapMoveSlop,
+       TargetPlatform.macOS || TargetPlatform.linux || TargetPlatform.windows => 0.0,
+     };
+diff --git a/lib/src/checkbox.dart b/lib/src/checkbox.dart
+index 4d9805c..d71c7fd 100644
+--- a/lib/src/checkbox.dart
++++ b/lib/src/checkbox.dart
+@@ -441,6 +441,7 @@ class _CupertinoCheckboxState extends State<CupertinoCheckbox>
+         switch (defaultTargetPlatform) {
+           TargetPlatform.iOS ||
+           TargetPlatform.android ||
++          TargetPlatform.windowsPhone ||
+           TargetPlatform.fuchsia => const Size.square(kMinInteractiveDimensionCupertino),
+           TargetPlatform.macOS ||
+           TargetPlatform.linux ||
+diff --git a/lib/src/dialog.dart b/lib/src/dialog.dart
+index e31e86d..9fb28a4 100644
+--- a/lib/src/dialog.dart
++++ b/lib/src/dialog.dart
+@@ -1669,6 +1669,7 @@ class _ActionSheetButtonBackgroundState extends State<_ActionSheetButtonBackgrou
+   void _emitVibration() {
+     switch (defaultTargetPlatform) {
+       case TargetPlatform.iOS:
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+         HapticFeedback.selectionClick();
+       case TargetPlatform.fuchsia:
+@@ -2178,6 +2179,7 @@ class _AlertDialogButtonBackgroundState extends State<_AlertDialogButtonBackgrou
+   void _emitVibration() {
+     switch (defaultTargetPlatform) {
+       case TargetPlatform.iOS:
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+         HapticFeedback.selectionClick();
+       case TargetPlatform.fuchsia:
+diff --git a/lib/src/expansion_tile.dart b/lib/src/expansion_tile.dart
+index 8540cd9..7d485e6 100644
+--- a/lib/src/expansion_tile.dart
++++ b/lib/src/expansion_tile.dart
+@@ -187,6 +187,7 @@ class _CupertinoExpansionTileState extends State<CupertinoExpansionTile> {
+         semanticsHint = _tileController.isExpanded
+             ? '${localizations.collapsedHint}\n ${localizations.expansionTileExpandedHint}'
+             : '${localizations.expandedHint}\n ${localizations.expansionTileCollapsedHint}';
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.linux:
+diff --git a/lib/src/menu_anchor.dart b/lib/src/menu_anchor.dart
+index 0b98eed..b322f49 100644
+--- a/lib/src/menu_anchor.dart
++++ b/lib/src/menu_anchor.dart
+@@ -36,6 +36,7 @@ bool get _isCupertino {
+     case TargetPlatform.iOS:
+     case TargetPlatform.macOS:
+       return true;
++    case TargetPlatform.windowsPhone:
+     case TargetPlatform.android:
+     case TargetPlatform.fuchsia:
+     case TargetPlatform.linux:
+@@ -2531,6 +2532,7 @@ class _CupertinoMenuItemInteractionHandlerState
+ 
+     switch (defaultTargetPlatform) {
+       case TargetPlatform.iOS:
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+         HapticFeedback.selectionClick();
+       case TargetPlatform.fuchsia:
+diff --git a/lib/src/picker.dart b/lib/src/picker.dart
+index d0d02fd..a91330e 100644
+--- a/lib/src/picker.dart
++++ b/lib/src/picker.dart
+@@ -282,6 +282,7 @@ class _CupertinoPickerState extends State<CupertinoPicker> {
+           HapticFeedback.selectionClick();
+           SystemSound.play(SystemSoundType.tick);
+         }
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.linux:
+diff --git a/lib/src/slider.dart b/lib/src/slider.dart
+index 3d922ed..d414fa9 100644
+--- a/lib/src/slider.dart
++++ b/lib/src/slider.dart
+@@ -284,6 +284,7 @@ class _CupertinoSliderState extends State<CupertinoSlider> with TickerProviderSt
+         } else {
+           HapticFeedback.selectionClick();
+         }
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.linux:
+diff --git a/lib/src/switch.dart b/lib/src/switch.dart
+index bba7e8c..6557c71 100644
+--- a/lib/src/switch.dart
++++ b/lib/src/switch.dart
+@@ -702,6 +702,7 @@ class _CupertinoSwitchState extends State<CupertinoSwitch>
+     switch (defaultTargetPlatform) {
+       case TargetPlatform.iOS:
+         HapticFeedback.lightImpact();
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.linux:
+diff --git a/lib/src/text_field.dart b/lib/src/text_field.dart
+index d060007..71d31be 100644
+--- a/lib/src/text_field.dart
++++ b/lib/src/text_field.dart
+@@ -1140,6 +1140,7 @@ class CupertinoTextField extends StatefulWidget {
+           ValueNotifier<MagnifierInfo> magnifierInfo,
+         ) {
+           switch (defaultTargetPlatform) {
++            case TargetPlatform.windowsPhone:
+             case TargetPlatform.android:
+             case TargetPlatform.iOS:
+               return CupertinoTextMagnifier(controller: controller, magnifierInfo: magnifierInfo);
+@@ -1323,6 +1324,7 @@ class _CupertinoTextFieldState extends State<CupertinoTextField>
+       case TargetPlatform.linux:
+       case TargetPlatform.windows:
+       case TargetPlatform.fuchsia:
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+         if (cause == SelectionChangedCause.longPress) {
+           _editableText.bringIntoView(selection.extent);
+@@ -1332,6 +1334,7 @@ class _CupertinoTextFieldState extends State<CupertinoTextField>
+     switch (defaultTargetPlatform) {
+       case TargetPlatform.iOS:
+       case TargetPlatform.fuchsia:
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+         break;
+       case TargetPlatform.macOS:
+@@ -1539,6 +1542,7 @@ class _CupertinoTextFieldState extends State<CupertinoTextField>
+     VoidCallback? handleDidLoseAccessibilityFocus;
+     switch (defaultTargetPlatform) {
+       case TargetPlatform.iOS:
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+         textSelectionControls ??= cupertinoTextSelectionHandleControls;

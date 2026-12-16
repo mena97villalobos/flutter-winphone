@@ -1,0 +1,25 @@
+<Page
+    x:Class="FlutterRunnerUwp.MainPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="Black">
+    <Grid>
+        <!-- Holds the text of the field the app is editing and brings up the phone's keyboard.
+             The Flutter app draws the field itself, so this box is never seen. -->
+        <TextBox x:Name="TextEntry" Width="40" Height="32" Opacity="0" IsHitTestVisible="False"
+                 HorizontalAlignment="Left" VerticalAlignment="Top" IsSpellCheckEnabled="False" />
+        <!-- Takes the focus from TextEntry when the app is done with the keyboard. -->
+        <Button x:Name="FocusSink" Width="40" Height="32" Opacity="0" IsHitTestVisible="False"
+                HorizontalAlignment="Left" VerticalAlignment="Top" />
+        <!-- The app's background image, which it sets and moves on the winphone/background channel and
+             shows by leaving its frame clear over it. -->
+        <Canvas x:Name="BackgroundLayer" IsHitTestVisible="False">
+            <Image x:Name="NativeBackground" Stretch="Fill" Visibility="Collapsed">
+                <Image.RenderTransform>
+                    <TranslateTransform x:Name="BackgroundPan" />
+                </Image.RenderTransform>
+            </Image>
+        </Canvas>
+        <SwapChainPanel x:Name="FullPanel" />
+    </Grid>
+</Page>

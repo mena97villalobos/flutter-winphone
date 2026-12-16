@@ -1,0 +1,228 @@
+// The entry point flutter-lumia.ps1 compiles in place of the project's main.dart (docs/how-it-works.md).
+// It replaces the Windows plugin code that calls desktop-only DLLs or C++ plugin code, then runs
+// the app.
+// The script keeps a //@if <package> ... //@end section only when the project uses that package,
+// and a //@if <package>@<major> section only when it uses that major version of it.
+// //@works lists plugins with Windows code that work on the phone without a section: FFI plugins
+// that the engine's DLL stand-ins serve, and C++ plugins whose channels the runner answers.
+//@works device_info_plus flutter_secure_storage_windows battery_plus connectivity_plus geolocator_windows
+// ignore_for_file: depend_on_referenced_packages, implementation_imports, duplicate_import
+import 'dart:io';
+
+import '$ENTRY$' as entrypoint;
+//@if path_provider_windows
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:path_provider_windows/path_provider_windows.dart';
+//@end
+//@if shared_preferences_windows
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+import 'package:shared_preferences_windows/shared_preferences_windows.dart';
+//@end
+//@if url_launcher_windows
+import 'package:flutter/services.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
+import 'package:url_launcher_windows/url_launcher_windows.dart';
+//@end
+//@if share_plus@10|share_plus@11|share_plus@12|share_plus@13
+import 'dart:ui' show Rect;
+
+import 'package:flutter/services.dart';
+import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
+//@end
+//@if package_info_plus
+import 'package:package_info_plus_platform_interface/package_info_data.dart';
+import 'package:package_info_plus_platform_interface/package_info_platform_interface.dart';
+//@end
+//@if wakelock_plus@1
+import 'package:flutter/services.dart';
+import 'package:wakelock_plus_platform_interface/wakelock_plus_platform_interface.dart';
+//@end
+
+typedef _UnaryFunction = dynamic Function(List<String> args);
+typedef _NullaryFunction = dynamic Function();
+
+// The app's folders, which the phone app passes in its environment.
+String _folder(String variable, [String? child]) {
+  final String base = Platform.environment[variable] ?? Directory.systemTemp.path;
+  final String path = child == null ? base : '$base\\$child';
+  Directory(path).createSync(recursive: true);
+  return path;
+}
+
+//@if path_provider_windows
+// path_provider_windows asks shell32 and ole32 for known folders; the phone has neither.
+class _LumiaPaths extends PathProviderWindows {
+  @override
+  Future<String?> getTemporaryPath() async => _folder('FLUTTER_LUMIA_TEMP');
+
+  @override
+  Future<String?> getApplicationSupportPath() async => _folder('FLUTTER_LUMIA_LOCAL', 'support');
+
+  @override
+  Future<String?> getApplicationDocumentsPath() async => _folder('FLUTTER_LUMIA_LOCAL', 'documents');
+
+  @override
+  Future<String?> getApplicationCachePath() async => _folder('FLUTTER_LUMIA_LOCAL', 'cache');
+
+  @override
+  Future<String?> getDownloadsPath() async => _folder('FLUTTER_LUMIA_LOCAL', 'downloads');
+
+  @override
+  Future<String?> getPath(String folderID) async => _folder('FLUTTER_LUMIA_LOCAL', 'documents');
+}
+
+//@end
+//@if url_launcher_windows
+// url_launcher_windows calls C++ plugin code the phone app does not have; the runner opens the
+// link with Windows.System.Launcher instead.
+class _LumiaUrlLauncher extends UrlLauncherWindows {
+  static const MethodChannel _channel = MethodChannel('lumia/url_launcher', JSONMethodCodec());
+
+  @override
+  Future<bool> canLaunch(String url) async => await _channel.invokeMethod<bool>('canLaunch', url) ?? false;
+
+  @override
+  Future<bool> launch(
+    String url, {
+    required bool useSafariVC,
+    required bool useWebView,
+    required bool enableJavaScript,
+    required bool enableDomStorage,
+    required bool universalLinksOnly,
+    required Map<String, String> headers,
+    String? webOnlyWindowName,
+  }) async =>
+      await _channel.invokeMethod<bool>('launch', url) ?? false;
+}
+
+//@end
+//@if share_plus@10|share_plus@11|share_plus@12|share_plus@13
+// share_plus_windows asks ole32 for the desktop share UI, which the phone does not have; the
+// runner opens the phone's share UI instead. That UI does not say what the user picked.
+const MethodChannel _shareChannel = MethodChannel('lumia/share', JSONMethodCodec());
+
+Future<ShareResult> _share({String? subject, String? text, String? uri, List<String> files = const <String>[]}) async {
+  final bool shown = await _shareChannel.invokeMethod<bool>('share', <String, Object>{
+        'title': subject ?? '',
+        'text': text ?? '',
+        'uri': uri ?? '',
+        'files': files,
+      }) ??
+      false;
+  if (!shown) throw PlatformException(code: 'share', message: 'The share UI did not open.');
+  return ShareResult.unavailable;
+}
+
+// Files only in memory, or shared under another name, are written out first.
+Future<List<String>> _sharePaths(List<XFile> files, List<String>? fileNameOverrides) async {
+  final List<String> paths = <String>[];
+  for (int i = 0; i < files.length; i++) {
+    String path = files[i].path;
+    if (path.isEmpty || fileNameOverrides != null) {
+      final String name = fileNameOverrides?[i] ?? (files[i].name.isEmpty ? 'file$i' : files[i].name);
+      path = '${_folder('FLUTTER_LUMIA_TEMP', 'share')}\\$name';
+      await files[i].saveTo(path);
+    }
+    paths.add(path);
+  }
+  return paths;
+}
+
+//@end
+//@if share_plus@11|share_plus@12|share_plus@13
+class _LumiaShare extends SharePlatform {
+  @override
+  Future<ShareResult> share(ShareParams params) async => _share(
+        subject: params.subject ?? params.title,
+        text: params.text,
+        uri: params.uri?.toString(),
+        files: await _sharePaths(params.files ?? const <XFile>[], params.fileNameOverrides),
+      );
+}
+
+//@end
+//@if share_plus@10
+class _LumiaShare extends SharePlatform {
+  @override
+  Future<ShareResult> shareUri(Uri uri, {Rect? sharePositionOrigin}) => _share(uri: uri.toString());
+
+  @override
+  Future<ShareResult> share(String text, {String? subject, Rect? sharePositionOrigin}) =>
+      _share(subject: subject, text: text);
+
+  @override
+  Future<ShareResult> shareXFiles(
+    List<XFile> files, {
+    String? subject,
+    String? text,
+    Rect? sharePositionOrigin,
+    List<String>? fileNameOverrides,
+  }) async =>
+      _share(subject: subject, text: text, files: await _sharePaths(files, fileNameOverrides));
+}
+
+//@end
+//@if package_info_plus
+// package_info_plus reads the desktop exe's version resource, which the phone app does not have;
+// flutter-lumia.ps1 writes in the project's name and version and the app package's name.
+class _LumiaPackageInfo extends PackageInfoPlatform {
+  @override
+  Future<PackageInfoData> getAll({String? baseUrl}) async => PackageInfoData(
+        appName: r'$APPNAME$',
+        packageName: r'$PACKAGE$',
+        version: r'$APPVERSION$',
+        buildNumber: r'$BUILDNUMBER$',
+        buildSignature: '',
+      );
+}
+
+//@end
+//@if wakelock_plus@1
+// wakelock_plus calls SetThreadExecutionState, which the phone does not have; the runner keeps
+// the screen on with a DisplayRequest instead.
+class _LumiaWakelock extends WakelockPlusPlatformInterface {
+  static const MethodChannel _channel = MethodChannel('lumia/wakelock', JSONMethodCodec());
+  bool _enabled = false;
+
+  @override
+  Future<void> toggle({required bool enable}) async {
+    if (await _channel.invokeMethod<bool>('toggle', enable) != true) {
+      throw PlatformException(code: 'wakelock', message: 'The screen could not be kept on.');
+    }
+    _enabled = enable;
+  }
+
+  @override
+  Future<bool> get enabled async => _enabled;
+}
+
+//@end
+void main() {
+//@if path_provider_windows
+  final _LumiaPaths paths = _LumiaPaths();
+  PathProviderPlatform.instance = paths;
+//@end
+//@if shared_preferences_windows
+  SharedPreferencesStorePlatform.instance = SharedPreferencesWindows()..pathProvider = paths;
+  SharedPreferencesAsyncPlatform.instance = SharedPreferencesAsyncWindows()..pathProvider = paths;
+//@end
+//@if url_launcher_windows
+  UrlLauncherPlatform.instance = _LumiaUrlLauncher();
+//@end
+//@if share_plus@10|share_plus@11|share_plus@12|share_plus@13
+  SharePlatform.instance = _LumiaShare();
+//@end
+//@if package_info_plus
+  PackageInfoPlatform.instance = _LumiaPackageInfo();
+//@end
+//@if wakelock_plus@1
+  WakelockPlusPlatformInterface.instance = _LumiaWakelock();
+//@end
+  final dynamic main = entrypoint.main;
+  if (main is _UnaryFunction) {
+    main(<String>[]);
+  } else {
+    (main as _NullaryFunction)();
+  }
+}

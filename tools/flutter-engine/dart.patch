@@ -1,0 +1,833 @@
+diff --git a/runtime/BUILD.gn b/runtime/BUILD.gn
+index 9da80ef6..88b8ef35 100644
+--- a/runtime/BUILD.gn
++++ b/runtime/BUILD.gn
+@@ -131,6 +131,11 @@ config("dart_os_config") {
+     defines += [ "DART_TARGET_OS_MACOS" ]
+   } else if (target_os == "win") {
+     defines += [ "DART_TARGET_OS_WINDOWS" ]
++
++    # 32-bit ARM Windows is Windows 10 Mobile, where Dart runs inside an app.
++    if (current_cpu == "arm") {
++      defines += [ "DART_TARGET_OS_WINDOWS_UWP" ]
++    }
+   } else if (target_os == "winuwp") {
+     defines += [
+       "DART_TARGET_OS_WINDOWS",
+diff --git a/runtime/bin/BUILD.gn b/runtime/bin/BUILD.gn
+index 9c62239d..e85042ea 100644
+--- a/runtime/bin/BUILD.gn
++++ b/runtime/bin/BUILD.gn
+@@ -325,7 +325,7 @@ template("build_gen_snapshot") {
+         "shlwapi.lib",
+         "winmm.lib",
+       ]
+-      if (target_os != "winuwp") {
++      if (target_os != "winuwp" && current_cpu != "arm") {
+         libs += [ "psapi.lib" ]
+       }
+     }
+diff --git a/runtime/bin/elf_loader.cc b/runtime/bin/elf_loader.cc
+index 1af295cc..5ad8a10f 100644
+--- a/runtime/bin/elf_loader.cc
++++ b/runtime/bin/elf_loader.cc
+@@ -107,6 +107,10 @@ class LoadedElf {
+   // Initialized by LoadSegments as we load executable segment.
+   MallocGrowableArray<void*> dynamic_runtime_function_tables_;
+ #endif
++#if defined(UNWINDING_RECORDS_WINDOWS_ARM_HOST)
++  // One generic unwind record per executable segment on 32-bit ARM Windows.
++  MallocGrowableArray<void*> arm_unwind_records_;
++#endif
+ 
+   DISALLOW_COPY_AND_ASSIGN(LoadedElf);
+ };
+@@ -161,6 +165,11 @@ LoadedElf::~LoadedElf() {
+         dynamic_runtime_function_tables_[i]);
+   }
+ #endif
++#if defined(UNWINDING_RECORDS_WINDOWS_ARM_HOST)
++  for (intptr_t i = 0; i < arm_unwind_records_.length(); i++) {
++    UnwindingRecordsPlatform::UnregisterArmCodeRange(arm_unwind_records_[i]);
++  }
++#endif
+ 
+   // Unmap the image.
+   base_.reset();
+@@ -333,6 +342,12 @@ bool LoadedElf::LoadSegments() {
+                                                          length, &ptable);
+       dynamic_runtime_function_tables_.Add(ptable);
+     }
++#endif
++#if defined(UNWINDING_RECORDS_WINDOWS_ARM_HOST)
++    if (map_type == File::kReadExecute) {
++      arm_unwind_records_.Add(UnwindingRecordsPlatform::RegisterArmCodeRange(
++          memory->address(), length));
++    }
+ #endif
+   }
+ 
+diff --git a/runtime/bin/eventhandler_win.cc b/runtime/bin/eventhandler_win.cc
+index 4a6b5c13..34511461 100644
+--- a/runtime/bin/eventhandler_win.cc
++++ b/runtime/bin/eventhandler_win.cc
+@@ -1214,6 +1214,11 @@ void EventHandlerImplementation::HandleConnect(
+     std::unique_ptr<OverlappedBuffer> buffer) {
+   if (bytes < 0) {
+     HandleError(client_socket);
++  } else if (client_socket->IsClosing() || client_socket->is_closed()) {
++    // Dart closed the socket while the connect was in flight, for example a
++    // losing address in a parallel connect, so its handle is already closed.
++    // Windows 10 Mobile apps end with STATUS_INVALID_HANDLE on any use of a
++    // closed handle, where desktop only returns an error.
+   } else {
+     client_socket->ConnectComplete();
+   }
+diff --git a/runtime/bin/eventhandler_win.h b/runtime/bin/eventhandler_win.h
+index fe106de5..2adee3a1 100644
+--- a/runtime/bin/eventhandler_win.h
++++ b/runtime/bin/eventhandler_win.h
+@@ -464,6 +464,7 @@ class ClientSocket : public DescriptorInfoSingleMixin<SocketHandle> {
+   bool is_connected() const { return connected_; }
+ 
+   void mark_closed() { closed_ = true; }
++  bool is_closed() const { return closed_; }
+ 
+ #if defined(DEBUG)
+   static intptr_t disconnecting() { return disconnecting_; }
+diff --git a/runtime/bin/file_win.cc b/runtime/bin/file_win.cc
+index 33d94adc..d6fb603b 100644
+--- a/runtime/bin/file_win.cc
++++ b/runtime/bin/file_win.cc
+@@ -82,6 +82,13 @@ bool File::IsClosed() {
+   return handle_->fd() == kClosedFd;
+ }
+ 
++#if defined(HOST_ARCH_ARM)
++// Windows 10 Mobile apps may allocate and protect memory only through the
++// FromApp variants, which take the same arguments.
++#define VirtualAlloc VirtualAllocFromApp
++#define VirtualProtect VirtualProtectFromApp
++#endif
++
+ MappedMemory* File::Map(File::MapType type,
+                         int64_t position,
+                         int64_t length,
+@@ -144,6 +151,18 @@ MappedMemory* File::Map(File::MapType type,
+     }
+     return nullptr;
+   }
++#if defined(HOST_ARCH_ARM)
++  // The code was written through the data cache. FlushInstructionCache is not
++  // in the 10586 app libraries, so it is looked up at run time (docs/03).
++  if (type == File::kReadExecute) {
++    typedef BOOL(WINAPI * FlushFn)(HANDLE, LPCVOID, SIZE_T);
++    static FlushFn flush = reinterpret_cast<FlushFn>(GetProcAddress(
++        GetModuleHandleW(L"kernelbase.dll"), "FlushInstructionCache"));
++    if (flush != nullptr) {
++      flush(GetCurrentProcess(), addr, length);
++    }
++  }
++#endif
+   return new MappedMemory(addr, length, /*should_unmap=*/start == nullptr);
+ }
+ 
+@@ -936,7 +955,9 @@ bool File::Copy(Namespace* namespc,
+     DeleteFileW(new_path.get());
+   }
+ 
+-  if (!MoveFileW(temp_file.get(), new_path.get())) {
++  // MoveFileExW with MOVEFILE_COPY_ALLOWED is what MoveFileW does, and
++  // Windows 10 Mobile has only MoveFileExW.
++  if (!MoveFileExW(temp_file.get(), new_path.get(), MOVEFILE_COPY_ALLOWED)) {
+     DWORD error = GetLastError();
+     DeleteFileW(temp_file.get());
+     SetLastError(error);
+diff --git a/runtime/bin/platform_win.cc b/runtime/bin/platform_win.cc
+index 74201f16..7274db70 100644
+--- a/runtime/bin/platform_win.cc
++++ b/runtime/bin/platform_win.cc
+@@ -7,7 +7,9 @@
+ 
+ #include "bin/platform.h"
+ 
++#if !defined(HOST_ARCH_ARM)
+ #include <comdef.h>
++#endif
+ #include <crtdbg.h>
+ #include <wbemidl.h>
+ #include <wrl/client.h>
+@@ -190,6 +192,11 @@ static const char* VersionNumber() {
+ }
+ 
+ static const char* GetEdition() {
++#if defined(HOST_ARCH_ARM)
++  // Windows 10 Mobile has no WMI, and comdef.h needs comsuppw.lib, which the
++  // app CRT libraries do not include. The caller falls back to the registry.
++  return nullptr;
++#else
+   HRESULT hres;
+ 
+   CoInitializeScope co_initialize_scope;
+@@ -263,6 +270,7 @@ static const char* GetEdition() {
+   char* result = StringUtilsWin::WideToUtf8(edition);
+   VariantClear(&caption);
+   return result;
++#endif
+ }
+ 
+ const char* Platform::OperatingSystemVersion() {
+diff --git a/runtime/bin/process_win.cc b/runtime/bin/process_win.cc
+index c024b3d2..d5c126f1 100644
+--- a/runtime/bin/process_win.cc
++++ b/runtime/bin/process_win.cc
+@@ -97,9 +97,15 @@ class ProcessInfoList {
+     // the process, lock the mutex until the process is added to the list.
+     MutexLocker locker(mutex_);
+     HANDLE wait_handle = INVALID_HANDLE_VALUE;
++#if defined(HOST_ARCH_ARM)
++    // Windows 10 Mobile apps cannot start processes, and it has no
++    // RegisterWaitForSingleObject.
++    BOOL success = FALSE;
++#else
+     BOOL success = RegisterWaitForSingleObject(
+         &wait_handle, handle, &ExitCodeCallback, reinterpret_cast<PVOID>(pid),
+         INFINITE, WT_EXECUTEONLYONCE);
++#endif
+     if (!success) {
+       FATAL("Failed to register exit code wait operation.");
+     }
+@@ -164,7 +170,12 @@ class ProcessInfoList {
+       return;
+     }
+     // Unregister the event in a non-blocking way.
++#if defined(HOST_ARCH_ARM)
++    BOOL ok = FALSE;
++    FATAL("Processes are not supported on 32-bit ARM Windows.");
++#else
+     BOOL ok = UnregisterWait(wait_handle);
++#endif
+     if (!ok && (GetLastError() != ERROR_IO_PENDING)) {
+       FATAL("Failed unregistering wait operation");
+     }
+@@ -1189,32 +1200,37 @@ intptr_t Process::CurrentProcessId() {
+   return static_cast<intptr_t>(GetCurrentProcessId());
+ }
+ 
+-int64_t Process::CurrentRSS() {
+ // Although the documentation at
+ // https://docs.microsoft.com/en-us/windows/win32/api/psapi/nf-psapi-getprocessmemoryinfo
+-// claims that GetProcessMemoryInfo is UWP compatible, it is actually not
+-// hence this function cannot work when compiled in UWP mode.
++// claims that GetProcessMemoryInfo is UWP compatible, it is actually not.
++// kernelbase.dll exports it as K32GetProcessMemoryInfo, which a UWP app can
++// look up at run time.
++static bool ProcessMemoryCounters(PROCESS_MEMORY_COUNTERS* pmc) {
+ #ifdef DART_TARGET_OS_WINDOWS_UWP
+-  return -1;
++  typedef BOOL(WINAPI * MemoryInfoFn)(HANDLE, PPROCESS_MEMORY_COUNTERS, DWORD);
++  static auto memory_info = reinterpret_cast<MemoryInfoFn>(GetProcAddress(
++      GetModuleHandleW(L"kernelbase.dll"), "K32GetProcessMemoryInfo"));
++  return memory_info != nullptr &&
++         memory_info(GetCurrentProcess(), pmc, sizeof(*pmc));
+ #else
++  return GetProcessMemoryInfo(GetCurrentProcess(), pmc, sizeof(*pmc));
++#endif
++}
++
++int64_t Process::CurrentRSS() {
+   PROCESS_MEMORY_COUNTERS pmc;
+-  if (!GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
++  if (!ProcessMemoryCounters(&pmc)) {
+     return -1;
+   }
+   return pmc.WorkingSetSize;
+-#endif
+ }
+ 
+ int64_t Process::MaxRSS() {
+-#ifdef DART_TARGET_OS_WINDOWS_UWP
+-  return -1;
+-#else
+   PROCESS_MEMORY_COUNTERS pmc;
+-  if (!GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
++  if (!ProcessMemoryCounters(&pmc)) {
+     return -1;
+   }
+   return pmc.PeakWorkingSetSize;
+-#endif
+ }
+ 
+ static SignalInfo* signal_handlers = nullptr;
+diff --git a/runtime/bin/security_context.h b/runtime/bin/security_context.h
+index 59a5a0d2..d7bfeab1 100644
+--- a/runtime/bin/security_context.h
++++ b/runtime/bin/security_context.h
+@@ -12,6 +12,13 @@
+ #include "bin/reference_counting.h"
+ #include "bin/socket.h"
+ 
++// UWP apps trust no Windows root store, because they cannot enumerate the
++// certificate stores. The 32-bit ARM phone build is a UWP target too, but it
++// links crypt32.dll, so it reads the stores' roots like desktop.
++#if defined(DART_TARGET_OS_WINDOWS_UWP) && !defined(TARGET_ARCH_ARM)
++#define DART_IO_NO_CRYPTOAPI_TRUST 1
++#endif
++
+ namespace dart {
+ namespace bin {
+ 
+diff --git a/runtime/bin/security_context_win.cc b/runtime/bin/security_context_win.cc
+index 9037ae0a..8319d493 100644
+--- a/runtime/bin/security_context_win.cc
++++ b/runtime/bin/security_context_win.cc
+@@ -20,7 +20,7 @@
+ #include "bin/secure_socket_utils.h"
+ #include "platform/syslog.h"
+ 
+-#ifndef DART_TARGET_OS_WINDOWS_UWP
++#ifndef DART_IO_NO_CRYPTOAPI_TRUST
+ #pragma comment(lib, "crypt32.lib")
+ #endif
+ 
+@@ -37,7 +37,7 @@ static void PrintSSLErr(const char* str) {
+   Syslog::PrintErr("%s %s\n", str, error_string);
+ }
+ 
+-#ifndef DART_TARGET_OS_WINDOWS_UWP
++#ifndef DART_IO_NO_CRYPTOAPI_TRUST
+ static bool AddCertificatesFromNamedSystemStore(const wchar_t* name,
+                                                 DWORD store_type,
+                                                 X509_STORE* store) {
+@@ -161,13 +161,13 @@ static bool AddCertificatesFromSystemStore(DWORD store_type,
+   }
+   return true;
+ }
+-#endif  // ifdef DART_TARGET_OS_WINDOWS_UWP
++#endif  // ifdef DART_IO_NO_CRYPTOAPI_TRUST
+ 
+ // Add certificates from Windows trusted root store.
+ static bool AddCertificatesFromRootStore(X509_STORE* store) {
+ // The UWP platform doesn't support CertEnumCertificatesInStore hence
+ // this function cannot work when compiled in UWP mode.
+-#ifdef DART_TARGET_OS_WINDOWS_UWP
++#ifdef DART_IO_NO_CRYPTOAPI_TRUST
+   return false;
+ #else
+   if (!AddCertificatesFromSystemStore(CERT_SYSTEM_STORE_CURRENT_USER, store)) {
+@@ -179,7 +179,7 @@ static bool AddCertificatesFromRootStore(X509_STORE* store) {
+   }
+ 
+   return true;
+-#endif  // ifdef DART_TARGET_OS_WINDOWS_UWP
++#endif  // ifdef DART_IO_NO_CRYPTOAPI_TRUST
+ }
+ 
+ void SSLCertContext::TrustBuiltinRoots() {
+diff --git a/runtime/bin/utils_win.cc b/runtime/bin/utils_win.cc
+index ac9860cd..aa00ad2f 100644
+--- a/runtime/bin/utils_win.cc
++++ b/runtime/bin/utils_win.cc
+@@ -269,6 +269,9 @@ char* StringUtilsWin::ArgumentEscape(const char* argument) {
+ }
+ 
+ bool ShellUtils::GetUtf8Argv(int argc, char** argv) {
++#if defined(DART_TARGET_OS_WINDOWS_UWP)
++  return false;
++#else
+   wchar_t* command_line = GetCommandLineW();
+   int unicode_argc;
+   wchar_t** unicode_argv = CommandLineToArgvW(command_line, &unicode_argc);
+@@ -291,6 +294,7 @@ bool ShellUtils::GetUtf8Argv(int argc, char** argv) {
+   }
+   LocalFree(unicode_argv);
+   return true;
++#endif
+ }
+ 
+ static int64_t GetCurrentTimeMicros() {
+diff --git a/runtime/bin/virtual_memory_win.cc b/runtime/bin/virtual_memory_win.cc
+index 5717a47b..63690811 100644
+--- a/runtime/bin/virtual_memory_win.cc
++++ b/runtime/bin/virtual_memory_win.cc
+@@ -10,6 +10,13 @@
+ #include "platform/assert.h"
+ #include "platform/utils.h"
+ 
++#if defined(HOST_ARCH_ARM)
++// Windows 10 Mobile apps may allocate and protect memory only through the
++// FromApp variants, which take the same arguments.
++#define VirtualAlloc VirtualAllocFromApp
++#define VirtualProtect VirtualProtectFromApp
++#endif
++
+ namespace dart {
+ namespace bin {
+ 
+diff --git a/runtime/platform/unwinding_records.h b/runtime/platform/unwinding_records.h
+index 6ec353b7..8e6ed4b6 100644
+--- a/runtime/platform/unwinding_records.h
++++ b/runtime/platform/unwinding_records.h
+@@ -22,8 +22,18 @@ class UnwindingRecordsPlatform : public AllStatic {
+                                        void* records_start,
+                                        void** pp_dynamic_table);
+   static void UnregisterDynamicTable(void* p_dynamic_table);
++
++  // Windows on 32-bit ARM: registers one generic unwind record for a whole
++  // code range (the ELF snapshot's code or a JIT code page) and returns a
++  // handle for UnregisterArmCodeRange, or nullptr on failure.
++  static void* RegisterArmCodeRange(void* start, intptr_t size);
++  static void UnregisterArmCodeRange(void* handle);
+ };
+ 
++#if defined(DART_HOST_OS_WINDOWS) && defined(HOST_ARCH_ARM)
++#define UNWINDING_RECORDS_WINDOWS_ARM_HOST 1
++#endif
++
+ #if defined(DART_HOST_OS_WINDOWS) && defined(ARCH_IS_64_BIT) &&                \
+     (!defined(DART_PRECOMPILER) || defined(TESTING))
+ #define NEED_WINDOWS_UNWINDING_RECORDS 1
+diff --git a/runtime/platform/unwinding_records_win.cc b/runtime/platform/unwinding_records_win.cc
+index da871a64..bcc088b8 100644
+--- a/runtime/platform/unwinding_records_win.cc
++++ b/runtime/platform/unwinding_records_win.cc
+@@ -67,4 +67,55 @@ void UnwindingRecordsPlatform::UnregisterDynamicTable(void* p_dynamic_table) {
+ 
+ #endif  // defined(UNWINDING_RECORDS_WINDOWS_HOST)
+ 
++#if defined(UNWINDING_RECORDS_WINDOWS_ARM_HOST)
++// Every framed Dart function keeps the caller's r11 and lr at [r11], so one
++// record serves all Dart code: "mov sp, r11; pop {r11, lr}". It is a fragment
++// (F=1) with no epilogue scopes, so the unwinder never measures A32
++// instructions as Thumb. Function Length is 18 bits in halfwords, so one
++// .pdata entry covers at most 256 KB.
++void* UnwindingRecordsPlatform::RegisterArmCodeRange(void* start,
++                                                     intptr_t size) {
++  typedef DWORD(NTAPI * AddGrowableFn)(PVOID*, PRUNTIME_FUNCTION, DWORD, DWORD,
++                                       ULONG_PTR, ULONG_PTR);
++  static auto add_growable = reinterpret_cast<AddGrowableFn>(GetProcAddress(
++      GetModuleHandleW(L"ntdll.dll"), "RtlAddGrowableFunctionTable"));
++  if (add_growable == nullptr) return nullptr;
++  const uword base = reinterpret_cast<uword>(start);
++  const DWORD chunk = 256 * KB;
++  const DWORD chunks = static_cast<DWORD>((size + chunk - 1) / chunk);
++  // The block holds the table handle, the shared .xdata, then the .pdata.
++  const size_t block_size = 16 + chunks * sizeof(RUNTIME_FUNCTION);
++  auto* block = static_cast<uint8_t*>(VirtualAllocFromApp(
++      nullptr, block_size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
++  if (block == nullptr) return nullptr;
++  DWORD* xdata = reinterpret_cast<DWORD*>(block + 8);
++  xdata[0] = 0x10400000u | (chunk >> 1);
++  xdata[1] = 0xFF00A8CBu;
++  auto* pdata = reinterpret_cast<PRUNTIME_FUNCTION>(block + 16);
++  for (DWORD i = 0; i < chunks; i++) {
++    pdata[i].BeginAddress = i * chunk;
++    // An offset from the range start; on a 32-bit CPU the sum wraps, so the
++    // record may sit below the code.
++    pdata[i].UnwindData =
++        static_cast<DWORD>(reinterpret_cast<uword>(xdata) - base);
++  }
++  PVOID* table = reinterpret_cast<PVOID*>(block);
++  if (add_growable(table, pdata, chunks, chunks, base, base + size) != 0) {
++    VirtualFree(block, 0, MEM_RELEASE);
++    return nullptr;
++  }
++  return block;
++}
++
++void UnwindingRecordsPlatform::UnregisterArmCodeRange(void* handle) {
++  if (handle == nullptr) return;
++  typedef VOID(NTAPI * DeleteGrowableFn)(PVOID);
++  static auto delete_growable = reinterpret_cast<DeleteGrowableFn>(
++      GetProcAddress(GetModuleHandleW(L"ntdll.dll"),
++                     "RtlDeleteGrowableFunctionTable"));
++  if (delete_growable != nullptr) delete_growable(*static_cast<PVOID*>(handle));
++  VirtualFree(handle, 0, MEM_RELEASE);
++}
++#endif  // defined(UNWINDING_RECORDS_WINDOWS_ARM_HOST)
++
+ }  // namespace dart
+diff --git a/runtime/platform/utils.cc b/runtime/platform/utils.cc
+index eee4078f..4e0be8b3 100644
+--- a/runtime/platform/utils.cc
++++ b/runtime/platform/utils.cc
+@@ -302,6 +302,46 @@ static void GetLastErrorAsString(char** error) {
+ #endif
+ }
+ 
++#if defined(DART_HOST_OS_WINDOWS) && defined(DART_TARGET_OS_WINDOWS_UWP)
++// Windows 10 Mobile apps cannot open some desktop DLLs that Windows FFI packages name, such as
++// the ole32.dll that package:ffi allocates with. The same functions live in these DLLs there.
++static const wchar_t* const kPhoneLibraries[][4] = {
++    {L"kernel32.dll", L"kernelbase.dll", L"kernel32legacy.dll", nullptr},
++    {L"ole32.dll", L"combase.dll", nullptr, nullptr},
++    {L"advapi32.dll", L"kernelbase.dll", L"sechost.dll", L"advapi32legacy.dll"},
++    {L"version.dll", L"api-ms-win-core-version-l1-1-0.dll", nullptr, nullptr},
++};
++
++static HMODULE LoadPhoneLibrary(const wchar_t* name) {
++  for (const auto& row : kPhoneLibraries) {
++    if (_wcsicmp(name, row[0]) != 0) continue;
++    for (int i = 1; i < 4 && row[i] != nullptr; i++) {
++      HMODULE handle = LoadLibraryW(row[i]);
++      if (handle != nullptr) return handle;
++    }
++  }
++  return nullptr;
++}
++
++// A symbol missing from one stand-in DLL may be in another DLL of the same row.
++static void* ResolvePhoneSymbol(HMODULE handle, const char* symbol) {
++  for (const auto& row : kPhoneLibraries) {
++    bool member = false;
++    for (int i = 1; i < 4 && row[i] != nullptr; i++) {
++      if (GetModuleHandleW(row[i]) == handle) member = true;
++    }
++    if (!member) continue;
++    for (int i = 1; i < 4 && row[i] != nullptr; i++) {
++      HMODULE other = LoadLibraryW(row[i]);
++      if (other == nullptr || other == handle) continue;
++      void* result = reinterpret_cast<void*>(GetProcAddress(other, symbol));
++      if (result != nullptr) return result;
++    }
++  }
++  return nullptr;
++}
++#endif
++
+ void* Utils::LoadDynamicLibrary(const char* library_path,
+                                 bool search_dll_load_dir,
+                                 char** error) {
+@@ -353,6 +393,13 @@ void* Utils::LoadDynamicLibrary(const char* library_path,
+       } else {
+         handle = LoadLibraryW(name.get());
+       }
++#if defined(DART_TARGET_OS_WINDOWS_UWP)
++      if (handle == nullptr) {
++        const DWORD status = GetLastError();
++        handle = LoadPhoneLibrary(name.get());
++        if (handle == nullptr) SetLastError(status);
++      }
++#endif
+     }
+   }
+ #endif
+@@ -379,6 +426,13 @@ void* Utils::ResolveSymbolInDynamicLibrary(void* library_handle,
+   SetLastError(0);
+   void* result = reinterpret_cast<void*>(
+       GetProcAddress(reinterpret_cast<HMODULE>(library_handle), symbol));
++#if defined(DART_TARGET_OS_WINDOWS_UWP)
++  if (result == nullptr) {
++    const DWORD status = GetLastError();
++    result = ResolvePhoneSymbol(reinterpret_cast<HMODULE>(library_handle), symbol);
++    if (result == nullptr) SetLastError(status);
++  }
++#endif
+   if (result == nullptr) {
+     GetLastErrorAsString(error);
+   }
+diff --git a/runtime/tools/bin_to_coff.py b/runtime/tools/bin_to_coff.py
+index eb2fa96e..17244c6f 100644
+--- a/runtime/tools/bin_to_coff.py
++++ b/runtime/tools/bin_to_coff.py
+@@ -39,7 +39,7 @@ FILE_HEADER_SIZE = calcsize(FILE_HEADER_FORMAT)
+ FILE_HEADER_MAGICS = {
+     'x86': 0x014c,
+     'x64': 0x8664,
+-    'arm': 0x1c0,
++    'arm': 0x1c4,  # IMAGE_FILE_MACHINE_ARMNT; 0x1c0 is Windows CE ARM
+     'arm64': 0xaa64,
+     'riscv32': 0x5032,
+     'riscv64': 0x5064,
+diff --git a/runtime/vm/BUILD.gn b/runtime/vm/BUILD.gn
+index 0e3d9e00..16f61de9 100644
+--- a/runtime/vm/BUILD.gn
++++ b/runtime/vm/BUILD.gn
+@@ -45,6 +45,13 @@ import("vm_sources.gni")
+ config("libdart_vm_config") {
+   if (is_fuchsia) {
+     libs = [ "zircon" ]
++  } else if (is_win && current_cpu == "arm") {
++    # Windows 10 Mobile apps cannot load advapi32, shell32 or dbghelp; onecore.lib
++    # reaches the same functions through API sets.
++    libs = [
++      "onecore.lib",
++      "ntdll.lib",
++    ]
+   } else if (is_win) {
+     libs = [
+       "advapi32.lib",
+diff --git a/runtime/vm/code_patcher.cc b/runtime/vm/code_patcher.cc
+index 54e044a9..878670b4 100644
+--- a/runtime/vm/code_patcher.cc
++++ b/runtime/vm/code_patcher.cc
+@@ -13,7 +13,10 @@
+ 
+ namespace dart {
+ 
+-#if defined(DART_HOST_OS_MACOS) || defined(DART_HOST_OS_MACOS_IOS)
++// A Windows app container never lets a page be writable and executable at
++// once, and JIT code left writable faults when it runs (the Lumia 920 run).
++#if defined(DART_HOST_OS_MACOS) || defined(DART_HOST_OS_MACOS_IOS) ||          \
++    (defined(DART_HOST_OS_WINDOWS) && defined(HOST_ARCH_ARM))
+ // On iOS even with debugger attached we must still guarantee that memory
+ // is never executable and writable at the same time. On Mac OS X
+ // com.apple.security.cs.allow-jit entitlement allows WX memory regions to be
+diff --git a/runtime/vm/compiler/ffi/abi.cc b/runtime/vm/compiler/ffi/abi.cc
+index f900b663..828bf04b 100644
+--- a/runtime/vm/compiler/ffi/abi.cc
++++ b/runtime/vm/compiler/ffi/abi.cc
+@@ -88,7 +88,13 @@ static_assert(offsetof(AbiAlignmentUint64, i) == 8,
+ #define ABI_ENUM_VALUE3 ABI_ENUM_VALUE2(DART_TARGET_OS_NAME, TARGET_ARCH_NAME)
+ 
+ Abi TargetAbi() {
++#if defined(DART_TARGET_OS_WINDOWS) && defined(TARGET_ARCH_ARM)
++  // No kWindowsArm ABI exists yet. Windows IA32 has the same C type sizes and
++  // alignments (ILP32, 16-bit wchar_t, 8-byte aligned double and int64).
++  return Abi::kWindowsIA32;
++#else
+   return Abi::ABI_ENUM_VALUE3;
++#endif
+ }
+ 
+ const char* target_abi_name =
+diff --git a/runtime/vm/cpu_arm.cc b/runtime/vm/cpu_arm.cc
+index d40147b2..1ae6cbd8 100644
+--- a/runtime/vm/cpu_arm.cc
++++ b/runtime/vm/cpu_arm.cc
+@@ -117,7 +117,8 @@ bool HostCPUFeatures::initialized_ = false;
+ void HostCPUFeatures::Init() {
+   // TODO(24743): Actually check the CPU features and fail if we're missing
+   // something assumed in a precompiled snapshot.
+-  hardware_ = "";
++  // Cleanup frees hardware_, so it has to come from the heap.
++  hardware_ = Utils::StrDup("");
+   // When the VM is targetted to ARMv7, pretend that the CPU is ARMv7 even if
+   // the CPU is actually AArch64.
+   integer_division_supported_ = FLAG_use_integer_division;
+@@ -129,7 +130,8 @@ void HostCPUFeatures::Init() {
+ }
+ #elif DART_HOST_OS_WINDOWS
+ void HostCPUFeatures::Init() {
+-  hardware_ = "";
++  // Cleanup frees hardware_, so it has to come from the heap.
++  hardware_ = Utils::StrDup("");
+   integer_division_supported_ = true;
+   neon_supported_ = true;
+   hardfp_supported_ = true;
+diff --git a/runtime/vm/exceptions.cc b/runtime/vm/exceptions.cc
+index 9f13740b..4cce9532 100644
+--- a/runtime/vm/exceptions.cc
++++ b/runtime/vm/exceptions.cc
+@@ -58,6 +58,9 @@ class StackTraceBuilder : public ValueObject {
+ void StackTraceBuilder::AddFrame(const Object& code, uword pc_offset) {
+   if (cur_index_ >= StackTrace::kFixedOOMStackdepth) {
+     // The number of frames is overflowing the preallocated stack trace object.
++    // Every StackTrace accessor below allocates a handle, so free them per
++    // frame: a stack overflow can drop tens of thousands of frames.
++    HANDLESCOPE(Thread::Current());
+     Object& frame_code = Object::Handle();
+     intptr_t start = StackTrace::kFixedOOMStackdepth - (kNumTopframes - 1);
+     intptr_t null_slot = start - 2;
+diff --git a/runtime/vm/globals.h b/runtime/vm/globals.h
+index dfe39451..94761cc6 100644
+--- a/runtime/vm/globals.h
++++ b/runtime/vm/globals.h
+@@ -210,7 +210,7 @@ static constexpr uword kZapUninitializedWord = 0xabababababababab;
+ static constexpr intptr_t kAllocationCanary = 123;
+ 
+ // Macros to get the contents of the fp register.
+-#if __GNUC__
++#if __GNUC__ || (defined(_MSC_VER) && defined(__clang__) && defined(_M_ARM))
+ #define GET_FP_REGISTER()                                                      \
+   reinterpret_cast<uintptr_t>(__builtin_frame_address(0))
+ #elif _MSC_VER
+diff --git a/runtime/vm/longjump.cc b/runtime/vm/longjump.cc
+index d3970c5d..92e19418 100644
+--- a/runtime/vm/longjump.cc
++++ b/runtime/vm/longjump.cc
+@@ -38,6 +38,12 @@ void LongJumpScope::Jump(int value) {
+ 
+   // Destruct all the active StackResource objects.
+   StackResource::UnwindAbove(thread, top_);
++#if defined(DART_HOST_OS_WINDOWS) && defined(HOST_ARCH_ARM)
++  // On 32-bit ARM the CRT longjmp unwinds to the frame setjmp saved. Some clang
++  // builds save one the unwinder never finds; with no frame it only restores
++  // registers.
++  reinterpret_cast<_JUMP_BUFFER*>(&environment_)->Frame = 0;
++#endif
+   DART_LONGJMP(environment_, value);
+   UNREACHABLE();
+ }
+diff --git a/runtime/vm/os_thread.cc b/runtime/vm/os_thread.cc
+index e4f057e9..0c7bec94 100644
+--- a/runtime/vm/os_thread.cc
++++ b/runtime/vm/os_thread.cc
+@@ -139,7 +139,12 @@ void OSThread::SetName(const char* name) {
+ 
+ DART_NOINLINE
+ uword OSThread::GetCurrentStackPointer() {
+-#ifdef _MSC_VER
++#if defined(_MSC_VER) && defined(__clang__) && defined(HOST_ARCH_ARM)
++  // Clang has no _AddressOfReturnAddress for 32-bit ARM. The frame address of
++  // this non-inlined function sits a few words below the caller's SP, which
++  // is close enough for stack limit checks.
++  return reinterpret_cast<uword>(__builtin_frame_address(0));
++#elif defined(_MSC_VER)
+   return reinterpret_cast<uword>(_AddressOfReturnAddress()) + kWordSize;
+ #elif __GNUC__
+ #if defined(HOST_ARCH_RISCV32) || defined(HOST_ARCH_RISCV64)
+diff --git a/runtime/vm/thread_interrupter_win.cc b/runtime/vm/thread_interrupter_win.cc
+index 3cbcd41c..d1867b4a 100644
+--- a/runtime/vm/thread_interrupter_win.cc
++++ b/runtime/vm/thread_interrupter_win.cc
+@@ -52,7 +52,7 @@ class ThreadInterrupterWin : public AllStatic {
+       state->fp = static_cast<uintptr_t>(context.R11);
+       state->csp = static_cast<uintptr_t>(context.Sp);
+       state->dsp = static_cast<uintptr_t>(context.Sp);
+-      state->lr = static_cast<uintptr_t>(context.R14);
++      state->lr = static_cast<uintptr_t>(context.Lr);
+ #elif defined(HOST_ARCH_ARM64)
+       state->pc = static_cast<uintptr_t>(context.Pc);
+       state->fp = static_cast<uintptr_t>(context.Fp);
+diff --git a/runtime/vm/unwinding_records.cc b/runtime/vm/unwinding_records.cc
+index a284299e..6ee1680d 100644
+--- a/runtime/vm/unwinding_records.cc
++++ b/runtime/vm/unwinding_records.cc
+@@ -4,6 +4,10 @@
+ 
+ #include "vm/unwinding_records.h"
+ 
++#include "platform/growable_array.h"
++#include "vm/lockers.h"
++#include "vm/os_thread.h"
++
+ namespace dart {
+ 
+ // The default definition when not precompiling for a Windows target.
+@@ -18,7 +22,41 @@ const void* UnwindingRecords::GenerateRecordsInto(intptr_t offset,
+ 
+ // The default definition when the ElfLoader is not used or the VM is not
+ // running on a Windows system.
+-#if !defined(UNWINDING_RECORDS_WINDOWS_HOST)
++#if defined(UNWINDING_RECORDS_WINDOWS_ARM_HOST) && !defined(DART_PRECOMPILER)
++
++// JIT code pages on Windows on 32-bit ARM, each with its own record. The
++// handles live beside the pages, since a page has no room reserved for them.
++static Mutex* arm_records_mutex = new Mutex();
++static MallocGrowableArray<uword>* arm_record_pages =
++    new MallocGrowableArray<uword>();
++static MallocGrowableArray<void*>* arm_record_handles =
++    new MallocGrowableArray<void*>();
++
++void UnwindingRecords::RegisterExecutablePage(Page* page) {
++  void* handle = UnwindingRecordsPlatform::RegisterArmCodeRange(
++      reinterpret_cast<void*>(page->memory_->start()), page->memory_->size());
++  if (handle == nullptr) return;
++  MutexLocker ml(arm_records_mutex);
++  arm_record_pages->Add(page->memory_->start());
++  arm_record_handles->Add(handle);
++}
++
++void UnwindingRecords::UnregisterExecutablePage(Page* page) {
++  MutexLocker ml(arm_records_mutex);
++  const uword start = page->memory_->start();
++  for (intptr_t i = 0; i < arm_record_pages->length(); i++) {
++    if ((*arm_record_pages)[i] != start) continue;
++    UnwindingRecordsPlatform::UnregisterArmCodeRange((*arm_record_handles)[i]);
++    const intptr_t last = arm_record_pages->length() - 1;
++    (*arm_record_pages)[i] = (*arm_record_pages)[last];
++    (*arm_record_handles)[i] = (*arm_record_handles)[last];
++    arm_record_pages->RemoveLast();
++    arm_record_handles->RemoveLast();
++    return;
++  }
++}
++
++#elif !defined(UNWINDING_RECORDS_WINDOWS_HOST)
+ 
+ void UnwindingRecords::RegisterExecutablePage(Page* page) {}
+ void UnwindingRecords::UnregisterExecutablePage(Page* page) {}
+diff --git a/runtime/vm/virtual_memory_win.cc b/runtime/vm/virtual_memory_win.cc
+index 0a72a50b..c2d62052 100644
+--- a/runtime/vm/virtual_memory_win.cc
++++ b/runtime/vm/virtual_memory_win.cc
+@@ -14,6 +14,13 @@
+ #include "vm/os.h"
+ #include "vm/virtual_memory_compressed.h"
+ 
++#if defined(HOST_ARCH_ARM)
++// Windows 10 Mobile apps may allocate and protect memory only through the
++// FromApp variants, which take the same arguments.
++#define VirtualAlloc VirtualAllocFromApp
++#define VirtualProtect VirtualProtectFromApp
++#endif
++
+ namespace dart {
+ 
+ DECLARE_FLAG(bool, write_protect_code);
+@@ -45,6 +52,26 @@ static void* AllocateAlignedImpl(intptr_t size,
+                                  DWORD prot,
+                                  void** out_reserved_address,
+                                  intptr_t* out_reserved_size) {
++#if defined(HOST_ARCH_ARM)
++  // Windows 10 Mobile (10586) has no VirtualAlloc2. Reserve enough to contain
++  // an aligned block, then commit only that block if asked.
++  intptr_t granular_alignment = Utils::Maximum(alignment, allocation_granule);
++  intptr_t reserved_size = size + granular_alignment - allocation_granule;
++  void* base = VirtualAlloc(nullptr, reserved_size, MEM_RESERVE, PAGE_NOACCESS);
++  if (base == nullptr) {
++    return nullptr;
++  }
++  void* aligned = reinterpret_cast<void*>(
++      Utils::RoundUp(reinterpret_cast<uword>(base), granular_alignment));
++  if ((type & MEM_COMMIT) != 0 &&
++      VirtualAlloc(aligned, size, MEM_COMMIT, prot) == nullptr) {
++    VirtualFree(base, 0, MEM_RELEASE);
++    return nullptr;
++  }
++  *out_reserved_address = base;
++  *out_reserved_size = reserved_size;
++  return aligned;
++#else
+   if (DynamicVirtualAlloc2 != nullptr) {
+     MEM_ADDRESS_REQUIREMENTS requirements = {};
+     requirements.Alignment = Utils::Maximum(alignment, allocation_granule);
+@@ -75,6 +102,7 @@ static void* AllocateAlignedImpl(intptr_t size,
+   *out_reserved_address = reserved_address;
+   *out_reserved_size = reserved_size;
+   return aligned_address;
++#endif
+ }
+ 
+ void VirtualMemory::Init() {
+@@ -126,6 +154,10 @@ VirtualMemory* VirtualMemory::AllocateAligned(intptr_t size,
+   int prot = (is_executable && !FLAG_write_protect_code)
+                  ? PAGE_EXECUTE_READWRITE
+                  : PAGE_READWRITE;
++#if defined(HOST_ARCH_ARM)
++  // VirtualAllocFromApp refuses every executable protection.
++  prot = PAGE_READWRITE;
++#endif
+   void* reserved_address;
+   intptr_t reserved_size;
+   void* aligned_address = AllocateAlignedImpl(
+diff --git a/sdk/lib/vmservice/vmservice.dart b/sdk/lib/vmservice/vmservice.dart
+index cec76e1d..578f222c 100644
+--- a/sdk/lib/vmservice/vmservice.dart
++++ b/sdk/lib/vmservice/vmservice.dart
+@@ -24,6 +24,14 @@ final isolateControlPort = RawReceivePort(null, 'Isolate Control Port');
+ 
+ // The randomly generated auth token used to access the VM service.
+ late final String serviceAuthToken = () {
++  // A code from the embedder, shaped like the generated one: 8 bytes in
++  // base64url. The tool that connects chooses it when it cannot read the
++  // service's address from the process, as on Windows Phone.
++  final presetCode = Platform.environment['DART_VM_SERVICE_AUTH_CODE'];
++  if (presetCode != null &&
++      RegExp(r'^[A-Za-z0-9_-]{11}=$').hasMatch(presetCode)) {
++    return presetCode;
++  }
+   final kTokenByteSize = 8;
+   Uint8List bytes = Uint8List(kTokenByteSize);
+   Random random = Random.secure();

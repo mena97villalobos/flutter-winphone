@@ -1,0 +1,54 @@
+# The Dart checks of winphone_ui and winphone_install, on GitHub's runners only: a pull request from a fork runs
+# this file as the fork wrote it, so no self-hosted machine may answer it. The whole check takes a few minutes
+# after Flutter is in place. The engine and the phone packages build in release.yml.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths: &checked
+      - "tools/flutter-winphone/winphone_ui/**"
+      - "tools/flutter-winphone/winphone_install/**"
+      - "tools/flutter-winphone/patches/flutter-framework.patch"
+      - "flutter.version"
+      - "scripts/**"
+      - ".github/**"
+      - "!**.md"
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: *checked
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Analyze, format and test the Dart packages
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Audit the workflows (zizmor)
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/zizmor"
+          "$RUNNER_TEMP/zizmor/bin/pip" install --quiet zizmor==1.30.1
+          "$RUNNER_TEMP/zizmor/bin/zizmor" --offline --min-severity medium .github
+
+      - name: Flutter at flutter.version, with the framework patch
+        timeout-minutes: 20
+        run: scripts/flutter-checkout.sh "${RUNNER_TOOL_CACHE:-$RUNNER_TEMP}/flutter-winphone" | tee -a "$GITHUB_ENV"
+
+      - name: Check
+        timeout-minutes: 20
+        run: scripts/check.sh

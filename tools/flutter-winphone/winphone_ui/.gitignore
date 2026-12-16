@@ -1,0 +1,2 @@
+# A library resolves against its users' versions, so its own lock file stays out.
+/pubspec.lock

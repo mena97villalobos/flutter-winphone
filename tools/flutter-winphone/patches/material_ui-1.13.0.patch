@@ -1,0 +1,720 @@
+diff --git a/lib/src/about.dart b/lib/src/about.dart
+index 472a284..0731311 100644
+--- a/lib/src/about.dart
++++ b/lib/src/about.dart
+@@ -532,6 +532,7 @@ class _AdaptiveAboutDialog extends AboutDialog {
+             },
+           ),
+         ];
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.linux:
+diff --git a/lib/src/action_buttons.dart b/lib/src/action_buttons.dart
+index e016e3a..c12b87e 100644
+--- a/lib/src/action_buttons.dart
++++ b/lib/src/action_buttons.dart
+@@ -93,6 +93,7 @@ class _ActionIcon extends StatelessWidget {
+     // This can't use the platform from Theme because it is the Android OS that
+     // expects the duplicated tooltip and label.
+     switch (defaultTargetPlatform) {
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+         semanticsLabel = getAndroidSemanticsLabel(MaterialLocalizations.of(context));
+       case TargetPlatform.fuchsia:
+@@ -136,6 +137,7 @@ class BackButtonIcon extends StatelessWidget {
+           return Icons.arrow_back;
+         }
+         switch (Theme.of(context).platform) {
++          case TargetPlatform.windowsPhone:
+           case TargetPlatform.android:
+           case TargetPlatform.fuchsia:
+           case TargetPlatform.linux:
+diff --git a/lib/src/adaptive_text_selection_toolbar.dart b/lib/src/adaptive_text_selection_toolbar.dart
+index bda50fd..e4f29ae 100644
+--- a/lib/src/adaptive_text_selection_toolbar.dart
++++ b/lib/src/adaptive_text_selection_toolbar.dart
+@@ -209,6 +209,7 @@ class AdaptiveTextSelectionToolbar extends StatelessWidget {
+       case TargetPlatform.iOS:
+       case TargetPlatform.macOS:
+         return CupertinoTextSelectionToolbarButton.getButtonLabel(context, buttonItem);
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.linux:
+@@ -265,6 +266,7 @@ class AdaptiveTextSelectionToolbar extends StatelessWidget {
+           return CupertinoTextSelectionToolbarButton.buttonItem(buttonItem: buttonItem);
+         });
+       case TargetPlatform.fuchsia:
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+         final buttons = <Widget>[];
+         for (var i = 0; i < buttonItems.length; i++) {
+@@ -318,6 +320,7 @@ class AdaptiveTextSelectionToolbar extends StatelessWidget {
+               : anchors.secondaryAnchor!,
+           children: resultChildren,
+         );
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+         return TextSelectionToolbar(
+           anchorAbove: anchors.primaryAnchor,
+diff --git a/lib/src/app.dart b/lib/src/app.dart
+index dbc6918..83ff75f 100644
+--- a/lib/src/app.dart
++++ b/lib/src/app.dart
+@@ -810,6 +810,7 @@ class MaterialScrollBehavior extends ScrollBehavior {
+           case TargetPlatform.windows:
+             assert(details.controller != null);
+             return Scrollbar(controller: details.controller, child: child);
++          case TargetPlatform.windowsPhone:
+           case TargetPlatform.android:
+           case TargetPlatform.fuchsia:
+           case TargetPlatform.iOS:
+@@ -831,6 +832,7 @@ class MaterialScrollBehavior extends ScrollBehavior {
+       case TargetPlatform.macOS:
+       case TargetPlatform.windows:
+         return child;
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+         switch (indicator) {
+           case AndroidOverscrollIndicator.stretch:
+diff --git a/lib/src/app_bar.dart b/lib/src/app_bar.dart
+index 7ffe313..ff23e1d 100644
+--- a/lib/src/app_bar.dart
++++ b/lib/src/app_bar.dart
+@@ -809,6 +809,7 @@ class AppBar extends StatefulWidget implements PreferredSizeWidget {
+       return switch (theme.platform) {
+         TargetPlatform.iOS || TargetPlatform.macOS => actions == null || actions!.length < 2,
+         TargetPlatform.android ||
++        TargetPlatform.windowsPhone ||
+         TargetPlatform.fuchsia ||
+         TargetPlatform.linux ||
+         TargetPlatform.windows => false,
+@@ -1097,6 +1098,7 @@ class _AppBarState extends State<AppBar> {
+         title = Semantics(
+           namesRoute: switch (defaultTargetPlatform) {
+             TargetPlatform.android ||
++            TargetPlatform.windowsPhone ||
+             TargetPlatform.fuchsia ||
+             TargetPlatform.linux ||
+             TargetPlatform.windows => true,
+diff --git a/lib/src/bottom_sheet.dart b/lib/src/bottom_sheet.dart
+index 4acf6eb..8fd280d 100644
+--- a/lib/src/bottom_sheet.dart
++++ b/lib/src/bottom_sheet.dart
+@@ -752,6 +752,7 @@ class _ModalBottomSheetState<T> extends State<_ModalBottomSheet<T>> {
+   String _getRouteLabel(MaterialLocalizations localizations) => switch (defaultTargetPlatform) {
+     TargetPlatform.iOS || TargetPlatform.macOS => '',
+     TargetPlatform.android ||
++    TargetPlatform.windowsPhone ||
+     TargetPlatform.fuchsia ||
+     TargetPlatform.linux ||
+     TargetPlatform.windows => localizations.dialogLabel,
+diff --git a/lib/src/calendar_date_picker.dart b/lib/src/calendar_date_picker.dart
+index 6a8e715..e72b1fd 100644
+--- a/lib/src/calendar_date_picker.dart
++++ b/lib/src/calendar_date_picker.dart
+@@ -330,6 +330,7 @@ class _CalendarDatePickerState extends State<CalendarDatePicker> {
+ 
+   void _vibrate() {
+     switch (Theme.of(context).platform) {
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.linux:
+@@ -405,6 +406,7 @@ class _CalendarDatePickerState extends State<CalendarDatePicker> {
+             '${_localizations.selectedDateLabel} ${widget.calendarDelegate.formatFullDate(_selectedDate!, _localizations)}$semanticLabelSuffix',
+             _textDirection,
+           ).catchError(_reportAnnouncementError);
++        case TargetPlatform.windowsPhone:
+         case TargetPlatform.android:
+         case TargetPlatform.iOS:
+         case TargetPlatform.fuchsia:
+diff --git a/lib/src/checkbox.dart b/lib/src/checkbox.dart
+index 56a9107..c43526f 100644
+--- a/lib/src/checkbox.dart
++++ b/lib/src/checkbox.dart
+@@ -511,6 +511,7 @@ class _CheckboxState extends State<Checkbox> with TickerProviderStateMixin, Togg
+       case _CheckboxType.adaptive:
+         final ThemeData theme = Theme.of(context);
+         switch (theme.platform) {
++          case TargetPlatform.windowsPhone:
+           case TargetPlatform.android:
+           case TargetPlatform.fuchsia:
+           case TargetPlatform.linux:
+diff --git a/lib/src/date_picker.dart b/lib/src/date_picker.dart
+index 5e13d49..7ab66cc 100644
+--- a/lib/src/date_picker.dart
++++ b/lib/src/date_picker.dart
+@@ -2126,6 +2126,7 @@ class _CalendarDateRangePickerState extends State<_CalendarDateRangePicker> {
+ 
+   void _vibrate() {
+     switch (Theme.of(context).platform) {
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+         HapticFeedback.vibrate();
+diff --git a/lib/src/dialog.dart b/lib/src/dialog.dart
+index 9d2e493..45eb6e9 100644
+--- a/lib/src/dialog.dart
++++ b/lib/src/dialog.dart
+@@ -779,6 +779,7 @@ class AlertDialog extends StatelessWidget {
+     final String? label = switch (defaultTargetPlatform) {
+       TargetPlatform.iOS || TargetPlatform.macOS => semanticLabel,
+       TargetPlatform.android ||
++      TargetPlatform.windowsPhone ||
+       TargetPlatform.fuchsia ||
+       TargetPlatform.linux ||
+       TargetPlatform.windows => semanticLabel ?? MaterialLocalizations.of(context).alertDialogLabel,
+@@ -1006,6 +1007,7 @@ class _AdaptiveAlertDialog extends AlertDialog {
+   Widget build(BuildContext context) {
+     final ThemeData theme = Theme.of(context);
+     switch (theme.platform) {
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.linux:
+@@ -1257,6 +1259,7 @@ class SimpleDialog extends StatelessWidget {
+       case TargetPlatform.macOS:
+       case TargetPlatform.iOS:
+         break;
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.linux:
+@@ -1710,6 +1713,7 @@ Future<T?> showAdaptiveDialog<T>({
+ }) {
+   final ThemeData theme = Theme.of(context);
+   switch (theme.platform) {
++    case TargetPlatform.windowsPhone:
+     case TargetPlatform.android:
+     case TargetPlatform.fuchsia:
+     case TargetPlatform.linux:
+diff --git a/lib/src/drawer.dart b/lib/src/drawer.dart
+index 584e581..ce3bfd6 100644
+--- a/lib/src/drawer.dart
++++ b/lib/src/drawer.dart
+@@ -275,6 +275,7 @@ class Drawer extends StatelessWidget {
+         : switch (defaultTargetPlatform) {
+             TargetPlatform.iOS || TargetPlatform.macOS => semanticLabel,
+             TargetPlatform.android ||
++            TargetPlatform.windowsPhone ||
+             TargetPlatform.fuchsia ||
+             TargetPlatform.linux ||
+             TargetPlatform.windows =>
+@@ -704,7 +705,10 @@ class DrawerControllerState extends State<DrawerController> with SingleTickerPro
+ 
+   Widget _buildDrawer(BuildContext context) {
+     final bool isDesktop = switch (Theme.of(context).platform) {
+-      TargetPlatform.android || TargetPlatform.iOS || TargetPlatform.fuchsia => false,
++      TargetPlatform.android ||
++      TargetPlatform.windowsPhone ||
++      TargetPlatform.iOS ||
++      TargetPlatform.fuchsia => false,
+       TargetPlatform.macOS || TargetPlatform.linux || TargetPlatform.windows => true,
+     };
+ 
+@@ -740,7 +744,7 @@ class DrawerControllerState extends State<DrawerController> with SingleTickerPro
+       }
+     } else {
+       final bool platformHasBackButton = switch (defaultTargetPlatform) {
+-        TargetPlatform.android => true,
++        TargetPlatform.android || TargetPlatform.windowsPhone => true,
+         TargetPlatform.iOS ||
+         TargetPlatform.macOS ||
+         TargetPlatform.fuchsia ||
+diff --git a/lib/src/dropdown_menu.dart b/lib/src/dropdown_menu.dart
+index 764c420..b0a1c51 100644
+--- a/lib/src/dropdown_menu.dart
++++ b/lib/src/dropdown_menu.dart
+@@ -907,7 +907,10 @@ class _DropdownMenuState<T> extends State<DropdownMenu<T>> {
+     return widget.focusNode?.canRequestFocus ??
+         widget.requestFocusOnTap ??
+         switch (Theme.of(context).platform) {
+-          TargetPlatform.iOS || TargetPlatform.android || TargetPlatform.fuchsia => false,
++          TargetPlatform.iOS ||
++          TargetPlatform.android ||
++          TargetPlatform.windowsPhone ||
++          TargetPlatform.fuchsia => false,
+           TargetPlatform.macOS || TargetPlatform.linux || TargetPlatform.windows => true,
+         };
+   }
+diff --git a/lib/src/flexible_space_bar.dart b/lib/src/flexible_space_bar.dart
+index 9134310..45b2146 100644
+--- a/lib/src/flexible_space_bar.dart
++++ b/lib/src/flexible_space_bar.dart
+@@ -198,6 +198,7 @@ class _FlexibleSpaceBarState extends State<FlexibleSpaceBar> {
+     return widget.centerTitle ??
+         switch (theme.platform) {
+           TargetPlatform.android ||
++          TargetPlatform.windowsPhone ||
+           TargetPlatform.fuchsia ||
+           TargetPlatform.linux ||
+           TargetPlatform.windows => false,
+@@ -304,6 +305,7 @@ class _FlexibleSpaceBarState extends State<FlexibleSpaceBar> {
+             case TargetPlatform.iOS:
+             case TargetPlatform.macOS:
+               title = widget.title;
++            case TargetPlatform.windowsPhone:
+             case TargetPlatform.android:
+             case TargetPlatform.fuchsia:
+             case TargetPlatform.linux:
+diff --git a/lib/src/icons.dart b/lib/src/icons.dart
+index c290142..2b07e14 100644
+--- a/lib/src/icons.dart
++++ b/lib/src/icons.dart
+@@ -19,6 +19,7 @@ final class PlatformAdaptiveIcons implements Icons {
+ 
+   static bool _isCupertino() {
+     switch (defaultTargetPlatform) {
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.linux:
+diff --git a/lib/src/magnifier.dart b/lib/src/magnifier.dart
+index f35b0bd..a87fcdc 100644
+--- a/lib/src/magnifier.dart
++++ b/lib/src/magnifier.dart
+@@ -47,6 +47,7 @@ class TextMagnifier extends StatefulWidget {
+           switch (defaultTargetPlatform) {
+             case TargetPlatform.iOS:
+               return CupertinoTextMagnifier(controller: controller, magnifierInfo: magnifierInfo);
++            case TargetPlatform.windowsPhone:
+             case TargetPlatform.android:
+               return TextMagnifier(magnifierInfo: magnifierInfo);
+             case TargetPlatform.fuchsia:
+diff --git a/lib/src/menu_anchor.dart b/lib/src/menu_anchor.dart
+index 729428b..6f4fab8 100644
+--- a/lib/src/menu_anchor.dart
++++ b/lib/src/menu_anchor.dart
+@@ -2737,6 +2737,7 @@ class _LocalizedShortcutLabeler {
+         modifier == LogicalKeyboardKey.metaLeft ||
+         modifier == LogicalKeyboardKey.metaRight) {
+       switch (defaultTargetPlatform) {
++        case TargetPlatform.windowsPhone:
+         case TargetPlatform.android:
+         case TargetPlatform.fuchsia:
+         case TargetPlatform.linux:
+@@ -2752,6 +2753,7 @@ class _LocalizedShortcutLabeler {
+         modifier == LogicalKeyboardKey.altLeft ||
+         modifier == LogicalKeyboardKey.altRight) {
+       switch (defaultTargetPlatform) {
++        case TargetPlatform.windowsPhone:
+         case TargetPlatform.android:
+         case TargetPlatform.fuchsia:
+         case TargetPlatform.linux:
+@@ -2771,6 +2773,7 @@ class _LocalizedShortcutLabeler {
+       // keyboards. For all but macOS (which has standardized on "⌃", it seems),
+       // we just return the local translation of "Ctrl".
+       switch (defaultTargetPlatform) {
++        case TargetPlatform.windowsPhone:
+         case TargetPlatform.android:
+         case TargetPlatform.fuchsia:
+         case TargetPlatform.linux:
+@@ -2785,6 +2788,7 @@ class _LocalizedShortcutLabeler {
+         modifier == LogicalKeyboardKey.shiftLeft ||
+         modifier == LogicalKeyboardKey.shiftRight) {
+       switch (defaultTargetPlatform) {
++        case TargetPlatform.windowsPhone:
+         case TargetPlatform.android:
+         case TargetPlatform.fuchsia:
+         case TargetPlatform.linux:
+@@ -4079,6 +4083,7 @@ bool get _isCupertino {
+     case TargetPlatform.iOS:
+     case TargetPlatform.macOS:
+       return true;
++    case TargetPlatform.windowsPhone:
+     case TargetPlatform.android:
+     case TargetPlatform.fuchsia:
+     case TargetPlatform.linux:
+diff --git a/lib/src/page.dart b/lib/src/page.dart
+index 6574955..2a16e04 100644
+--- a/lib/src/page.dart
++++ b/lib/src/page.dart
+@@ -121,6 +121,7 @@ mixin MaterialRouteTransitionMixin<T> on PageRoute<T> {
+         switch (platform) {
+           TargetPlatform.iOS || TargetPlatform.macOS => const CupertinoPageTransitionsBuilder(),
+           TargetPlatform.android ||
++          TargetPlatform.windowsPhone ||
+           TargetPlatform.fuchsia ||
+           TargetPlatform.windows ||
+           TargetPlatform.linux => const ZoomPageTransitionsBuilder(),
+diff --git a/lib/src/page_transitions_theme.dart b/lib/src/page_transitions_theme.dart
+index 4fc458c..6eec8a1 100644
+--- a/lib/src/page_transitions_theme.dart
++++ b/lib/src/page_transitions_theme.dart
+@@ -950,6 +950,7 @@ class PageTransitionsTheme with Diagnosticable {
+   static const Map<TargetPlatform, PageTransitionsBuilder> _defaultBuilders =
+       <TargetPlatform, PageTransitionsBuilder>{
+         TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
++        TargetPlatform.windowsPhone: PredictiveBackPageTransitionsBuilder(),
+         TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+         TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+         TargetPlatform.windows: ZoomPageTransitionsBuilder(),
+@@ -1069,6 +1070,7 @@ class _PageTransitionsThemeTransitionsState<T> extends State<_PageTransitionsThe
+         switch (platform) {
+           TargetPlatform.iOS => const CupertinoPageTransitionsBuilder(),
+           TargetPlatform.android ||
++          TargetPlatform.windowsPhone ||
+           TargetPlatform.fuchsia ||
+           TargetPlatform.windows ||
+           TargetPlatform.macOS ||
+diff --git a/lib/src/popup_menu.dart b/lib/src/popup_menu.dart
+index 751e6c4..e16f741 100644
+--- a/lib/src/popup_menu.dart
++++ b/lib/src/popup_menu.dart
+@@ -1208,6 +1208,7 @@ Future<T?> showMenu<T>({
+     case TargetPlatform.iOS:
+     case TargetPlatform.macOS:
+       break;
++    case TargetPlatform.windowsPhone:
+     case TargetPlatform.android:
+     case TargetPlatform.fuchsia:
+     case TargetPlatform.linux:
+diff --git a/lib/src/progress_indicator.dart b/lib/src/progress_indicator.dart
+index 926895c..c982425 100644
+--- a/lib/src/progress_indicator.dart
++++ b/lib/src/progress_indicator.dart
+@@ -1250,6 +1250,7 @@ class _CircularProgressIndicatorState extends State<CircularProgressIndicator>
+               case TargetPlatform.iOS:
+               case TargetPlatform.macOS:
+                 return _buildCupertinoIndicator(context);
++              case TargetPlatform.windowsPhone:
+               case TargetPlatform.android:
+               case TargetPlatform.fuchsia:
+               case TargetPlatform.linux:
+diff --git a/lib/src/radio.dart b/lib/src/radio.dart
+index cd77499..8f8b221 100644
+--- a/lib/src/radio.dart
++++ b/lib/src/radio.dart
+@@ -491,6 +491,7 @@ class _RadioState<T> extends State<Radio<T>> {
+       case _RadioType.adaptive:
+         final ThemeData theme = Theme.of(context);
+         switch (theme.platform) {
++          case TargetPlatform.windowsPhone:
+           case TargetPlatform.android:
+           case TargetPlatform.fuchsia:
+           case TargetPlatform.linux:
+diff --git a/lib/src/range_slider.dart b/lib/src/range_slider.dart
+index a4f4c0b..1feb032 100644
+--- a/lib/src/range_slider.dart
++++ b/lib/src/range_slider.dart
+@@ -1384,6 +1384,7 @@ class _RenderRangeSlider extends RenderBox with RelayoutWhenSystemFontsChangeMix
+       case TargetPlatform.iOS:
+         // Matches iOS implementation of material slider.
+         return 0.1;
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.linux:
+diff --git a/lib/src/refresh_indicator.dart b/lib/src/refresh_indicator.dart
+index 143eb27..f59dd44 100644
+--- a/lib/src/refresh_indicator.dart
++++ b/lib/src/refresh_indicator.dart
+@@ -742,6 +742,7 @@ class RefreshIndicatorState extends State<RefreshIndicator>
+                           case _IndicatorType.adaptive:
+                             final ThemeData theme = Theme.of(context);
+                             switch (theme.platform) {
++                              case TargetPlatform.windowsPhone:
+                               case TargetPlatform.android:
+                               case TargetPlatform.fuchsia:
+                               case TargetPlatform.linux:
+diff --git a/lib/src/reorderable_list.dart b/lib/src/reorderable_list.dart
+index 0c423b7..c77c68c 100644
+--- a/lib/src/reorderable_list.dart
++++ b/lib/src/reorderable_list.dart
+@@ -472,6 +472,7 @@ class _ReorderableListViewState extends State<ReorderableListView> {
+           }
+ 
+         case TargetPlatform.iOS:
++        case TargetPlatform.windowsPhone:
+         case TargetPlatform.android:
+         case TargetPlatform.fuchsia:
+           return ReorderableDelayedDragStartListener(key: itemGlobalKey, index: index, child: item);
+diff --git a/lib/src/scaffold.dart b/lib/src/scaffold.dart
+index aab022e..925da00 100644
+--- a/lib/src/scaffold.dart
++++ b/lib/src/scaffold.dart
+@@ -3380,6 +3380,7 @@ class ScaffoldState extends State<Scaffold>
+       TargetPlatform.iOS ||
+       TargetPlatform.macOS => widget.primary ? _HitTestableAtOrigin(_statusBarKey) : null,
+       TargetPlatform.android ||
++      TargetPlatform.windowsPhone ||
+       TargetPlatform.fuchsia ||
+       TargetPlatform.linux ||
+       TargetPlatform.windows => null,
+diff --git a/lib/src/scrollbar.dart b/lib/src/scrollbar.dart
+index d38ad02..6ebf40c 100644
+--- a/lib/src/scrollbar.dart
++++ b/lib/src/scrollbar.dart
+@@ -355,6 +355,7 @@ class _MaterialScrollbarState extends RawScrollbarState<_MaterialScrollbar> {
+     _colorScheme = theme.colorScheme;
+     _scrollbarTheme = ScrollbarTheme.of(context);
+     switch (theme.platform) {
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+         _useAndroidScrollbar = true;
+       case TargetPlatform.iOS:
+diff --git a/lib/src/search.dart b/lib/src/search.dart
+index 6ab7507..e673ab5 100644
+--- a/lib/src/search.dart
++++ b/lib/src/search.dart
+@@ -621,6 +621,7 @@ class _SearchPageState<T> extends State<_SearchPage<T>> {
+       case TargetPlatform.iOS:
+       case TargetPlatform.macOS:
+         routeName = '';
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.linux:
+diff --git a/lib/src/search_anchor.dart b/lib/src/search_anchor.dart
+index add0073..6666076 100644
+--- a/lib/src/search_anchor.dart
++++ b/lib/src/search_anchor.dart
+@@ -660,7 +660,10 @@ class _SearchAnchorState extends State<SearchAnchor> {
+   bool getShowFullScreenView() {
+     return widget.isFullScreen ??
+         switch (Theme.of(context).platform) {
+-          TargetPlatform.iOS || TargetPlatform.android || TargetPlatform.fuchsia => true,
++          TargetPlatform.iOS ||
++          TargetPlatform.android ||
++          TargetPlatform.windowsPhone ||
++          TargetPlatform.fuchsia => true,
+           TargetPlatform.macOS || TargetPlatform.linux || TargetPlatform.windows => false,
+         };
+   }
+diff --git a/lib/src/selectable_text.dart b/lib/src/selectable_text.dart
+index 171b9b8..8305648 100644
+--- a/lib/src/selectable_text.dart
++++ b/lib/src/selectable_text.dart
+@@ -633,6 +633,7 @@ class _SelectableTextState extends State<SelectableText>
+           _editableText?.bringIntoView(selection.base);
+         }
+         return;
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.linux:
+@@ -729,6 +730,7 @@ class _SelectableTextState extends State<SelectableText>
+         cursorRadius ??= const Radius.circular(2.0);
+         cursorOffset = Offset(iOSHorizontalOffset / MediaQuery.devicePixelRatioOf(context), 0);
+ 
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+         forcePressEnabled = false;
+diff --git a/lib/src/selection_area.dart b/lib/src/selection_area.dart
+index 4516f70..03a641f 100644
+--- a/lib/src/selection_area.dart
++++ b/lib/src/selection_area.dart
+@@ -138,7 +138,9 @@ class SelectionAreaState extends State<SelectionArea> {
+     final TextSelectionControls controls =
+         widget.selectionControls ??
+         switch (Theme.of(context).platform) {
+-          TargetPlatform.android || TargetPlatform.fuchsia => materialTextSelectionHandleControls,
++          TargetPlatform.android ||
++          TargetPlatform.windowsPhone ||
++          TargetPlatform.fuchsia => materialTextSelectionHandleControls,
+           TargetPlatform.linux || TargetPlatform.windows => desktopTextSelectionHandleControls,
+           TargetPlatform.iOS => cupertinoTextSelectionHandleControls,
+           TargetPlatform.macOS => cupertinoDesktopTextSelectionHandleControls,
+diff --git a/lib/src/slider.dart b/lib/src/slider.dart
+index 463200b..ebedee3 100644
+--- a/lib/src/slider.dart
++++ b/lib/src/slider.dart
+@@ -854,6 +854,7 @@ class _SliderState extends State<Slider> with TickerProviderStateMixin {
+         {
+           final ThemeData theme = Theme.of(context);
+           switch (theme.platform) {
++            case TargetPlatform.windowsPhone:
+             case TargetPlatform.android:
+             case TargetPlatform.fuchsia:
+             case TargetPlatform.linux:
+@@ -983,6 +984,7 @@ class _SliderState extends State<Slider> with TickerProviderStateMixin {
+ 
+     VoidCallback? handleDidGainAccessibilityFocus;
+     switch (theme.platform) {
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.iOS:
+@@ -1547,6 +1549,7 @@ class _RenderSlider extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
+       case TargetPlatform.macOS:
+         // Matches iOS implementation of material slider.
+         return 0.1;
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.linux:
+diff --git a/lib/src/switch.dart b/lib/src/switch.dart
+index 5cc32b0..fa3de3c 100644
+--- a/lib/src/switch.dart
++++ b/lib/src/switch.dart
+@@ -600,6 +600,7 @@ class Switch extends StatelessWidget {
+         effectiveActiveThumbColor = activeColor;
+       case _SwitchType.adaptive:
+         switch (Theme.of(context).platform) {
++          case TargetPlatform.windowsPhone:
+           case TargetPlatform.android:
+           case TargetPlatform.fuchsia:
+           case TargetPlatform.linux:
+@@ -734,6 +735,7 @@ class _MaterialSwitchState extends State<_MaterialSwitch>
+         switch (widget.switchType) {
+           case _SwitchType.adaptive:
+             switch (Theme.of(context).platform) {
++              case TargetPlatform.windowsPhone:
+               case TargetPlatform.android:
+               case TargetPlatform.fuchsia:
+               case TargetPlatform.linux:
+@@ -808,6 +810,7 @@ class _MaterialSwitchState extends State<_MaterialSwitch>
+     switch (widget.switchType) {
+       case _SwitchType.adaptive:
+         switch (Theme.of(context).platform) {
++          case TargetPlatform.windowsPhone:
+           case TargetPlatform.android:
+           case TargetPlatform.fuchsia:
+           case TargetPlatform.linux:
+@@ -908,6 +911,7 @@ class _MaterialSwitchState extends State<_MaterialSwitch>
+             theme.getAdaptation<SwitchThemeData>() ?? const _SwitchThemeAdaptation();
+         switchTheme = switchAdaptation.adapt(theme, switchTheme);
+         switch (theme.platform) {
++          case TargetPlatform.windowsPhone:
+           case TargetPlatform.android:
+           case TargetPlatform.fuchsia:
+           case TargetPlatform.linux:
+@@ -1875,6 +1879,7 @@ class _SwitchThemeAdaptation extends Adaptation<SwitchThemeData> {
+   @override
+   SwitchThemeData adapt(ThemeData theme, SwitchThemeData defaultValue) {
+     switch (theme.platform) {
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.linux:
+diff --git a/lib/src/text_field.dart b/lib/src/text_field.dart
+index 996d630..4d00305 100644
+--- a/lib/src/text_field.dart
++++ b/lib/src/text_field.dart
+@@ -977,6 +977,7 @@ class TextField extends StatefulWidget {
+         return CupertinoSpellCheckSuggestionsToolbar.editableText(
+           editableTextState: editableTextState,
+         );
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.linux:
+@@ -1469,6 +1470,7 @@ class _TextFieldState extends State<TextField>
+       case TargetPlatform.linux:
+       case TargetPlatform.windows:
+       case TargetPlatform.fuchsia:
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+         if (cause == SelectionChangedCause.longPress) {
+           _editableText?.bringIntoView(selection.extent);
+@@ -1478,6 +1480,7 @@ class _TextFieldState extends State<TextField>
+     switch (Theme.of(context).platform) {
+       case TargetPlatform.iOS:
+       case TargetPlatform.fuchsia:
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+         break;
+       case TargetPlatform.macOS:
+@@ -1606,6 +1609,7 @@ class _TextFieldState extends State<TextField>
+         spellCheckConfiguration = CupertinoTextField.inferIOSSpellCheckConfiguration(
+           widget.spellCheckConfiguration,
+         );
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.linux:
+@@ -1665,6 +1669,7 @@ class _TextFieldState extends State<TextField>
+           _effectiveFocusNode.unfocus();
+         };
+ 
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+         forcePressEnabled = false;
+diff --git a/lib/src/theme_data.dart b/lib/src/theme_data.dart
+index 3669b96..086b6ef 100644
+--- a/lib/src/theme_data.dart
++++ b/lib/src/theme_data.dart
+@@ -477,6 +477,7 @@ class ThemeData with Diagnosticable {
+     inputDecorationTheme ??= const InputDecorationThemeData();
+     platform ??= defaultTargetPlatform;
+     switch (platform) {
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.iOS:
+@@ -3373,7 +3374,10 @@ class VisualDensity with Diagnosticable {
+   ///   adaptive based on [defaultTargetPlatform].
+   static VisualDensity defaultDensityForPlatform(TargetPlatform platform) {
+     return switch (platform) {
+-      TargetPlatform.android || TargetPlatform.iOS || TargetPlatform.fuchsia => standard,
++      TargetPlatform.android ||
++      TargetPlatform.windowsPhone ||
++      TargetPlatform.iOS ||
++      TargetPlatform.fuchsia => standard,
+       TargetPlatform.linux || TargetPlatform.macOS || TargetPlatform.windows => compact,
+     };
+   }
+diff --git a/lib/src/time_picker.dart b/lib/src/time_picker.dart
+index 7818f6a..4c16b83 100644
+--- a/lib/src/time_picker.dart
++++ b/lib/src/time_picker.dart
+@@ -2962,6 +2962,7 @@ class _TimePickerState extends State<_TimePicker> with RestorationMixin {
+ 
+   void _vibrate() {
+     switch (Theme.of(context).platform) {
++      case TargetPlatform.windowsPhone:
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.linux:
+diff --git a/lib/src/tooltip.dart b/lib/src/tooltip.dart
+index 837873c..db657fb 100644
+--- a/lib/src/tooltip.dart
++++ b/lib/src/tooltip.dart
+@@ -492,7 +492,10 @@ class TooltipState extends State<Tooltip> with SingleTickerProviderStateMixin {
+   double _getDefaultTooltipHeight() {
+     return switch (Theme.of(context).platform) {
+       TargetPlatform.macOS || TargetPlatform.linux || TargetPlatform.windows => 24.0,
+-      TargetPlatform.android || TargetPlatform.fuchsia || TargetPlatform.iOS => 32.0,
++      TargetPlatform.android ||
++      TargetPlatform.windowsPhone ||
++      TargetPlatform.fuchsia ||
++      TargetPlatform.iOS => 32.0,
+     };
+   }
+ 
+@@ -502,6 +505,7 @@ class TooltipState extends State<Tooltip> with SingleTickerProviderStateMixin {
+       TargetPlatform.linux ||
+       TargetPlatform.windows => const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
+       TargetPlatform.android ||
++      TargetPlatform.windowsPhone ||
+       TargetPlatform.fuchsia ||
+       TargetPlatform.iOS => const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
+     };
+@@ -510,7 +514,10 @@ class TooltipState extends State<Tooltip> with SingleTickerProviderStateMixin {
+   static double _getDefaultFontSize(TargetPlatform platform) {
+     return switch (platform) {
+       TargetPlatform.macOS || TargetPlatform.linux || TargetPlatform.windows => 12.0,
+-      TargetPlatform.android || TargetPlatform.fuchsia || TargetPlatform.iOS => 14.0,
++      TargetPlatform.android ||
++      TargetPlatform.windowsPhone ||
++      TargetPlatform.fuchsia ||
++      TargetPlatform.iOS => 14.0,
+     };
+   }
+ 
+diff --git a/lib/src/typography.dart b/lib/src/typography.dart
+index aef5de0..01a80a5 100644
+--- a/lib/src/typography.dart
++++ b/lib/src/typography.dart
+@@ -252,6 +252,7 @@ class Typography with Diagnosticable {
+     final (TextTheme blackResolved, TextTheme whiteResolved) = switch (platform) {
+       TargetPlatform.iOS => (black ?? blackCupertino, white ?? whiteCupertino),
+       TargetPlatform.android ||
++      TargetPlatform.windowsPhone ||
+       TargetPlatform.fuchsia => (black ?? blackMountainView, white ?? whiteMountainView),
+       TargetPlatform.windows => (black ?? blackRedmond, white ?? whiteRedmond),
+       TargetPlatform.macOS => (black ?? blackRedwoodCity, white ?? whiteRedwoodCity),

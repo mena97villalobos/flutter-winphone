@@ -1,0 +1,14 @@
+diff --git a/lib/flutter_secure_storage.dart b/lib/flutter_secure_storage.dart
+index 584e4c2..6f3f6e4 100644
+--- a/lib/flutter_secure_storage.dart
++++ b/lib/flutter_secure_storage.dart
+@@ -364,7 +364,8 @@ class FlutterSecureStorage {
+       return iOptions?.params ?? this.iOptions.params;
+     } else if (defaultTargetPlatform == TargetPlatform.android) {
+       return aOptions?.params ?? this.aOptions.params;
+-    } else if (defaultTargetPlatform == TargetPlatform.windows) {
++    } else if (defaultTargetPlatform == TargetPlatform.windows ||
++        defaultTargetPlatform == TargetPlatform.windowsPhone) {
+       return wOptions?.params ?? this.wOptions.params;
+     } else if (defaultTargetPlatform == TargetPlatform.macOS) {
+       return mOptions?.params ?? this.mOptions.params;

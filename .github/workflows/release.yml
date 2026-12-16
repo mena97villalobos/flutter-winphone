@@ -1,0 +1,114 @@
+# Builds and publishes a release on a self-hosted Windows runner with Visual Studio 2015 and the
+# Windows 10 SDK the phone needs. Two ways in:
+# - a pushed tag vX.Y.Z on main: build the engines and the runner template, attach them to a GitHub release
+#   whose notes are the tag's CHANGELOG.md section;
+# - weekly (Sunday 08:00 UTC) or by hand: when Flutter has a newer stable release, move
+#   flutter.version to it, build, run the Dart checks, then commit, tag the next version and publish.
+#   If anything fails, an issue says so and nothing is committed.
+# .github/RUNNERS.md says why this job has its own runner.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  schedule:
+    - cron: "0 8 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # Git Bash by its short path: the runner splits the shell line at spaces, and plain bash is WSL's here.
+    shell: C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -eo pipefail {0}
+
+jobs:
+  release:
+    name: Build and publish
+    # Only the private build repository has the Windows runner; in the public repository this job never starts.
+    if: ${{ github.repository == 'mena97villalobos/flutter-winphone-build' }}
+    runs-on: [self-hosted, Windows, X64, winphone-build]
+    # A new Flutter means a fresh sync (about 20 minutes) and two engine builds (about 20 minutes each).
+    timeout-minutes: 120
+    permissions:
+      contents: write   # push the version commit and tag, create the release
+      issues: write     # report a failed weekly update
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # tags, for the next version, and main, to check the tag is on it
+
+      - name: Plan
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: scripts/release-plan.sh | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the tag is on main and has notes
+        if: ${{ steps.plan.outputs.mode == 'tag' }}
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::v$VERSION is not on main."; exit 1; }
+          scripts/release-notes.sh "$VERSION" > /dev/null
+
+      - name: Move to the new Flutter and add its changelog entry
+        if: ${{ steps.plan.outputs.mode == 'track' }}
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          FLUTTER: ${{ steps.plan.outputs.flutter }}
+          PREVIOUS: ${{ steps.plan.outputs.previous }}
+        run: scripts/release-track.sh "$VERSION" "$FLUTTER" "$PREVIOUS"
+
+      - name: Build
+        if: ${{ steps.plan.outputs.mode != 'none' }}
+        timeout-minutes: 110
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: scripts/release-build.ps1 -Version $env:VERSION -Out "$env:RUNNER_TEMP\release"
+
+      - name: Commit and tag the update
+        if: ${{ steps.plan.outputs.mode == 'track' }}
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          FLUTTER: ${{ steps.plan.outputs.flutter }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -am "Move to Flutter $FLUTTER and release $VERSION"
+          git tag -a "v$VERSION" -m "Release $VERSION for Flutter $FLUTTER"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $auth" push origin HEAD:main "v$VERSION"
+
+      - name: Publish the release
+        if: ${{ steps.plan.outputs.mode != 'none' }}
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/release-notes.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" --verify-tag --title "flutter-winphone $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
+            "$RUNNER_TEMP/release/flutter-winphone-$VERSION-engine.zip" "$RUNNER_TEMP/release/manifest.json"
+
+      - name: Report a failed weekly update
+        if: ${{ failure() && steps.plan.outputs.mode == 'track' }}
+        env:
+          FLUTTER: ${{ steps.plan.outputs.flutter }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Moving to Flutter $FLUTTER failed"
+          open="$(gh issue list --state open --search "in:title \"$title\"" --json number --jq 'length')"
+          [ "$open" = 0 ] || exit 0
+          gh issue create --title "$title" \
+            --body "The weekly update to Flutter $FLUTTER failed; nothing was committed or released. Log: $RUN_URL. Port the patches by hand (docs/engine.md) and release with a tag."

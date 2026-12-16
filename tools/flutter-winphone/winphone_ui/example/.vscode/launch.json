@@ -1,0 +1,6 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    { "name": "winphone", "request": "launch", "type": "dart", "program": "winphone/main.dart", "deviceId": "winphone", "args": ["--dart-define=flutter.windows_phone=true"] }
+  ]
+}
