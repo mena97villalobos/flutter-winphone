@@ -4,6 +4,14 @@ Each release's section is also its GitHub release notes. Versions follow `vMAJOR
 
 ## Unreleased
 
+## 0.2.1 - 2026-12-16
+
+The first release published in the public repository `mena97villalobos/flutter-winphone`. It holds everything in 0.2.0 (see that section of CHANGELOG.md) and fixes the step that publishes there, which stopped before pushing. The v0.2.0 release exists only in the private build repository.
+
+## 0.2.0 - 2026-12-16
+
+Built against Flutter 3.50.3 (stable). Not published in the public repository: its publish step failed.
+
 - The repository has a license: BSD 3-Clause (`LICENSE`). `THIRD_PARTY_NOTICES.md` names the upstream project and license of each patch, and each release zip carries the engine's third-party license file under `licenses/`.
 - `-Remote` test builds answer on port 8820 only to paths that start with a token chosen for each build. `smoke-check.ps1` now takes `-Project <folder>` and reads the token from `build\lumia\remote-token.txt`.
 - `-Define` refuses values with `& | < > ^ % " !` or a line break, which `cmd.exe` would run or expand when it starts `flutter.bat`.

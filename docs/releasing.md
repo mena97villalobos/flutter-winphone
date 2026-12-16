@@ -40,6 +40,17 @@ If any step fails, nothing is committed or released and the job opens an issue n
 
 The planner does nothing until a `v*` tag exists. Releases up to 0.1.1 were built before this repository went public, in the private repository that `release.yml` runs in (`.github/RUNNERS.md`).
 
+## The public repository
+
+Releases are built in the private repository `flutter-winphone-build`, which has the history and the Windows runner, and published in the public `flutter-winphone`. After a release is built, the `publish` job of `release.yml` runs `scripts/release-publish.sh`, which:
+
+1. stops if the public repository already has the tag;
+2. runs `scripts/public-check.sh`, which fails when a file names private machines, addresses or services;
+3. makes the public tree the build repository's tree at the release commit, without `release.yml`, as one new commit;
+4. tags it `v<version>`, pushes `main` and the tag, and creates the GitHub release with the zip, `manifest.json` and the CHANGELOG section.
+
+The public repository never gets the private history, and it has no workflow that can reach a self-hosted runner. `flutter-winphone setup` fetches its engines from the public repository's releases.
+
 ## Time
 
 A CI run takes a few minutes: cloning Flutter and building its tool take most of it, and the checks about a minute and a half. A release for a Flutter that is already built took 3 minutes (v0.1.1). One that moves to a new Flutter adds about 18 minutes of sync and about 40 of engine builds (docs/engine.md, "How long it takes"), inside the job's 120-minute limit.
